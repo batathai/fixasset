@@ -193,6 +193,8 @@
 
 36. **Header กลางของ Store Scan (2026-11-21):** `<header class="hdr" id="gHdr">` อยู่ตัวเดียวเหนือ `#sl` (ไม่อยู่ใน `#ss` แล้ว) ใช้ร่วม 3 หน้า (Store Scan / Scan Log / Session Summary) — โลโก้ `assets/bata_logo_white.png` + เส้นแบ่งขาว + "Fix Asset"/"Asset Audit System" + ปุ่มเสียง `#voice-toggle-btn` (`toggleVoice()`) + Sign out (`doLogout()`) + `#hinfo` (ซ่อนด้วย CSS แต่ต้องอยู่ใน DOM เพราะ JS เขียนค่า); สูง 54px sticky `top:0 z-index:50`; **แสดงเฉพาะหลัง Login** ผ่าน `body.in-app` ที่ `go(id)` สลับ (`id !== 'sl'`) — ถ้าจะเพิ่มหน้าใหม่ที่ไม่ควรมี Header ต้องแก้เงื่อนไขนี้; Scan Log/Summary มีแถบชื่อหน้าแยก `.pg-bar` (สูง 52px sticky `top:54px z-index:45`, ปุ่ม `.pg-back` → `go('ss')`) **ชื่อหน้าห้ามอยู่ใน Header**; หน้า Store Scan ใช้การ์ด "Store Scan" เป็นชื่อหน้า; offset ที่ต้องตรงกัน: `.mw{top:54px}` (หน้าสแกน), `.pg-bar ~ .mw{top:106px}`, `.lf-bar{top:106px}` (= 54+52) — เปลี่ยนความสูง Header/แถบชื่อหน้าต้องแก้ทั้งสามจุด; `body.in-app .screen{min-height:calc(100vh - 54px)}`; CSS `.back-hdr/.back-title/.back-sub` เดิมไม่ได้ใช้แล้ว (ยังค้างในไฟล์); ไม่ได้ตั้ง `viewport-fit=cover` จึงไม่มี safe-area ด้านบน; `office.html` ยังใช้ Header เดิม (ไม่แชร์โค้ด ตามข้อ 6.8)
 
+37. **Store Scan: Computer ผ่านตาม master (2026-12-02, `index.html` เท่านั้น ไม่แตะ `main.py`/schema/DB/`office.html`):** `showAssetResult()` — Computer ที่ master **มี** Serial ขึ้น VERIFIED (`rMatch`) + `commit/queueScanLog('matched',{})` ทันที ไม่บังคับกด "Serial matches" (ยึด master เป็นหลัก); Computer ที่ master **ไม่มี** Serial (เดิมผ่านอัตโนมัติ) ขึ้นการ์ดโทน amber `rSerialMissing()` ให้กรอก Serial จากเครื่อง (บังคับ) + รูป/remark (optional) แล้วกด SAVE SERIAL → `doSerialNew()` บันทึก `matched` + `serial_found` + `serial_match=null` (ไม่มี Serial ให้เทียบ); `rSerial()`/`doSerial()` (ปุ่ม Mismatch — Flag) ยังอยู่ในไฟล์แต่ไม่ถูกเรียกแล้ว; **`office.html` ยังเป็นพฤติกรรมเดิม** (ข้อ 6.8) ต้องแก้ซ้ำเองถ้าต้องการให้เหมือนกัน
+
 ---
 
 ## 7. วิธีรัน / Build / Deploy
@@ -280,6 +282,7 @@ Environment variables ที่ backend ต้องการ:
 - **2026-11-20 (ค่ำ)** — เพิ่มชนิดอุปกรณ์ถือครอง **UPS** (`main.py`, `dashboard.html`, `template_employee_holdings.xlsx`; ดูข้อ 6.33); หน้า Employee: การ์ดอายุ 5+/5 ที่กรอง/เรียงได้ + การ์ดแผนกไอคอน (ดูข้อ 6.32)
 - **2026-11-21** — Compact layout ซูม 100% ของ `dashboard.html` (ดูข้อ 6.34) — CSS เท่านั้น ไม่แตะ backend/DB
 - **2026-11-21 (บ่าย)** — Store Scan (`index.html`): ออกแบบหน้าตาใหม่ + แก้ตัวเลข Summary ไม่ตรง/ALL ASSETS SCANNED ผิดพลาด (ตัวเลขแหล่งเดียว, สถานะ Master unknown/stale, ล็อกปิดงาน, Scan Log ค้นหา/กรอง) และ Header กลางพร้อมโลโก้ Bata สีขาวทั้ง 3 หน้า (ดูข้อ 6.35–6.36) — ไม่แตะ backend/DB/Dashboard/Office
+- **2026-12-02** — Store Scan (`index.html`): Computer ที่ master มี Serial ผ่านเป็น VERIFIED ทันที; Computer ที่ master ไม่มี Serial ต้องกรอก Serial จากเครื่องผ่านการ์ด `rSerialMissing` (ดูข้อ 6.37) — ไม่แตะ backend/DB/Office
 
 ---
 

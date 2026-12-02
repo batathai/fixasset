@@ -1310,8 +1310,12 @@ function showAssetResult(key, asset, area) {
     date:   asset.purchase_date,
     loc:    asset.location_name || asset.location_code,
   };
-  if (isComputer && a.serial) {
-    area.innerHTML = rSerial(key, a);
+  // CHANGE (2026-12-02): ยึด master เป็นหลัก — Computer ที่มี Serial ใน master ผ่านเป็น VERIFIED ทันที
+  // (เหมือนของทั่วไป) ไม่บังคับกด "Serial matches" อีก; เฉพาะ Computer ที่ master ไม่มี Serial
+  // เท่านั้นที่ขึ้นการ์ดโทนอ่อนให้ auditor กรอก Serial จากเครื่องจริง (rSerialMissing)
+  // rSerial / doSerial (ตรวจ+Flag Mismatch) ยังคงอยู่ แต่ไม่ถูกเรียกจากจุดนี้แล้ว
+  if (isComputer && !a.serial) {
+    area.innerHTML = rSerialMissing(key, a);
     speak(VOICE.serialCheck);   // 🔊 "กรุณาตรวจสอบซีเรียลนัมเบอร์"
   } else {
     area.innerHTML = rMatch(key, a);
@@ -1386,6 +1390,34 @@ function rSerial(k,a){ return `
       <button class="btn-g" onclick="doSerial('${k}','${a.name.replace(/'/g,"\\'")}','${a.serial||''}',true)">Serial matches ✓</button>
       <button class="btn-d" onclick="doSerial('${k}','${a.name.replace(/'/g,"\\'")}','${a.serial||''}',false)">Mismatch — Flag</button>
     </div>
+  </div>
+</div>`; }
+
+// การ์ดสำหรับ Computer ที่พบใน master แต่ master ยังไม่มี Serial — โทนอ่อน (amber) ไม่ใช่ error
+// auditor ต้องกรอก Serial จากเครื่องจริง (บังคับ) + ถ่ายรูปป้าย (optional) แล้วกด SAVE SERIAL
+function rSerialMissing(k,a){ return `
+<div class="rc unmatched">
+  <div class="rc-hdr"><div class="rc-ico">i</div><div><div class="rc-lbl">พบใน Master — ยังไม่มี Serial ในระบบ</div><div class="rc-txt">ENTER SERIAL FROM DEVICE</div></div></div>
+  <div class="rc-body">
+    <div class="ir"><span class="il">QR Key</span><span class="iv ac">${k}</span></div>
+    <div class="ir"><span class="il">Name</span><span class="iv">${a.name}</span></div>
+    <div class="ir"><span class="il">Serial (master)</span><span class="iv">—</span></div>
+    <div class="dv"></div>
+    <div class="fg"><div class="fl">Serial no. on device</div><input class="fi" id="sr-${k}" placeholder="Enter serial no."/></div>
+    <div class="fg">
+      <div class="fl">Photo (ถ่ายรูป Serial Label)</div>
+      <div class="ph-area" onclick="document.getElementById('sp-${k}').click()" style="padding:12px;display:flex;align-items:center;gap:10px;text-align:left;">
+        <input type="file" id="sp-${k}" accept="image/*" capture="environment" style="display:none" onchange="prevSerialPhoto(this,'${k}')">
+        <img id="spp-${k}" class="ph-prev" style="width:60px;height:60px;object-fit:cover;border-radius:6px;flex-shrink:0;">
+        <div id="spph-${k}" style="display:flex;align-items:center;gap:8px;">
+          <span style="font-size:22px;">📷</span>
+          <div><div style="font-size:13px;font-weight:500;">ถ่ายรูป Serial Label</div><div style="font-size:11px;color:var(--gray3);">แตะเพื่อเปิดกล้อง</div></div>
+        </div>
+        <div id="spdone-${k}" style="display:none;align-items:center;gap:6px;color:var(--green);font-size:13px;font-weight:500;"><span>✓</span><span>Photo taken</span></div>
+      </div>
+    </div>
+    <div class="fg"><div class="fl">Remark (optional)</div><input class="fi" id="rm-${k}" placeholder="Any notes..."/></div>
+    <button class="btn-save" onclick="doSerialNew('${k}','${a.name.replace(/'/g,"\\'")}')">SAVE SERIAL</button>
   </div>
 </div>`; }
 
@@ -1521,6 +1553,34 @@ async function doSerial(k,n,exp,match) {
   // 🔊 เสียงตาม serial match/mismatch
   speak(match ? VOICE.serialOk : VOICE.serialFail);
   toast(match ? 'Serial verified ✓' : 'Serial mismatch — flagged to HQ');
+  hideR();
+}
+
+// บันทึก Serial ที่ auditor กรอกเองสำหรับ Computer ที่ master ไม่มี Serial (rSerialMissing)
+// ไม่มี Serial ให้เทียบ จึงส่ง serial_match = null (ไม่ใช่ true/false) และสถานะ 'matched'
+async function doSerialNew(k,n) {
+  const found  = (document.getElementById('sr-'+k)?.value||'').trim();
+  const remark = document.getElementById('rm-'+k)?.value||'';
+  if (!found) { toast('กรุณากรอก Serial no. จากเครื่อง'); document.getElementById('sr-'+k)?.focus(); return; }
+  const file = document.getElementById('sp-'+k)?.files[0] || null;
+  const extra = {serial_found:found, serial_match:null, remark};
+  if (file) {
+    pendingUpload = true;
+    showUploadOverlay(true);
+    speak(VOICE.uploading);
+    try {
+      extra.photo_url = await uploadToCloudinary(file, S.branch||'unknown');
+    } catch(e) {
+      toast('⚠ Upload รูปล้มเหลว — บันทึกโดยไม่มีรูป');
+    } finally {
+      pendingUpload = false;
+      showUploadOverlay(false);
+    }
+  }
+  commit(k,n,'matched',extra);
+  queueScanLog(k,'matched',extra);
+  speak(VOICE.serialOk);
+  toast('Serial saved ✓');
   hideR();
 }
 
