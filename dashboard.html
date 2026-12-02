@@ -189,6 +189,7 @@
   .add-btn{background:var(--red-500);color:#fff;border:1px solid var(--red-500);border-radius:var(--r-sm);padding:8px 16px;font-size:13px;font-weight:600;white-space:nowrap;transition:background .12s ease;}
   .add-btn:hover{background:var(--red-600);border-color:var(--red-600);}
   .import-btn,.btn-outline,.as-refresh{background:var(--surface);border:1px solid var(--line-2);border-radius:var(--r-sm);padding:8px 14px;font-size:13px;font-weight:500;color:var(--ink);white-space:nowrap;transition:background .12s ease,border-color .12s ease;}
+  .btn-outline:disabled{opacity:.45;cursor:not-allowed;}
   .import-btn:hover,.btn-outline:hover,.as-refresh:hover{background:var(--surface-1);border-color:var(--ink-4);}
   .as-refresh{display:inline-flex;align-items:center;gap:6px;}
   .btn-outline-red{background:transparent;border:1px solid var(--red-fg);color:var(--red-fg);border-radius:var(--r-sm);padding:8px 14px;font-size:13px;font-weight:600;}
@@ -1059,8 +1060,9 @@
             <tbody id="asRows"></tbody>
           </table>
           <div class="as-pagination" id="asPagination">
-            <button class="btn-outline" onclick="showToast('หน้าก่อนหน้า')">◀ ก่อนหน้า</button>
-            <button class="btn-outline" onclick="showToast('หน้าถัดไป')">ถัดไป ▶</button>
+            <span id="asPageInfo" style="margin-right:auto;align-self:center;font-size:12.5px;color:var(--ink-2);"></span>
+            <button class="btn-outline" id="asPrevBtn" onclick="asGoPage(-1)">◀ ก่อนหน้า</button>
+            <button class="btn-outline" id="asNextBtn" onclick="asGoPage(1)">ถัดไป ▶</button>
           </div>
         </div>
 
@@ -4258,6 +4260,12 @@ function populateBranchFilter(){
 }
 
 var asKpiFilter = 'all';
+var AS_PAGE_SIZE = 25, asPage = 1, asPageKey = '';
+function asGoPage(delta){
+  asPage = Math.max(1, asPage + delta);   // renderAssetSummary() จะจำกัดไม่ให้เกินหน้าสุดท้ายเอง
+  renderAssetSummary();
+  var w = document.querySelector('.as-table-wrap'); if(w && w.scrollIntoView) w.scrollIntoView({block:'start'});
+}
 var asDeletedCodes = {};
 var asLoading = false;
 var asFirstLoadDone = false;
@@ -4567,6 +4575,20 @@ function renderAssetSummary(){
   });
   lastAssetSummaryExportList = filtered;
 
+  // แบ่งหน้า: เปลี่ยนตัวกรอง/คำค้น → กลับหน้า 1; กด Refresh ด้วยตัวกรองเดิม → อยู่หน้าเดิม (ไม่เกินหน้าสุดท้าย)
+  var pgKey = [term, branchF, statusF, asKpiFilter].join('|');
+  if(pgKey !== asPageKey){ asPageKey = pgKey; asPage = 1; }
+  var totalPages = Math.max(1, Math.ceil(filtered.length / AS_PAGE_SIZE));
+  if(asPage > totalPages) asPage = totalPages;
+  var pgStart = (asPage - 1) * AS_PAGE_SIZE;
+  var pgEnd = Math.min(filtered.length, pgStart + AS_PAGE_SIZE);
+  var pgBox = document.getElementById('asPagination');
+  if(pgBox) pgBox.style.display = filtered.length > AS_PAGE_SIZE ? '' : 'none';
+  document.getElementById('asPageInfo').textContent = filtered.length
+    ? ('แสดง ' + (pgStart + 1).toLocaleString() + '–' + pgEnd.toLocaleString() + ' จาก ' + filtered.length.toLocaleString() + ' รายการ · หน้า ' + asPage + '/' + totalPages.toLocaleString()) : '';
+  document.getElementById('asPrevBtn').disabled = asPage <= 1;
+  document.getElementById('asNextBtn').disabled = asPage >= totalPages;
+
   var branchesInResult = {};
   filtered.forEach(function(a){ branchesInResult[a.branch] = (branchesInResult[a.branch] || 0) + 1; });
   var branchNames = Object.keys(branchesInResult);
@@ -4589,14 +4611,14 @@ function renderAssetSummary(){
     tbody.innerHTML = asEmptyStateHtml();
     return;
   }
-  tbody.innerHTML = filtered.slice(0, 25).map(function(a, i){
+  tbody.innerHTML = filtered.slice(pgStart, pgEnd).map(function(a, i){
     var safeCode = a.code.replace(/'/g, "\\'");
     var safeName = a.name.replace(/'/g, "\\'");
     var safeQrKey = (a.qrKey || '').replace(/'/g, "\\'");
     var safeStoreCode = (a.storeCode || '').replace(/'/g, "\\'");
     var openDrawerCall = "openAssetDrawerFromSummary('" + safeQrKey + "','" + safeStoreCode + "')";
     return '<tr>'
-      + '<td>' + (i+1) + '</td>'
+      + '<td>' + (pgStart + i + 1) + '</td>'
       + '<td>' + a.code + '</td>'
       + '<td style="font-family:monospace;font-size:12px;color:var(--ink-2);">' + a.seq + '</td>'
       + '<td><div class="as-cell-name" title="' + String(a.name).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;') + '">' + a.name + '</div></td>'
