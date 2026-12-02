@@ -195,6 +195,8 @@
 
 37. **Store Scan: Computer ผ่านตาม master (2026-12-02, `index.html` เท่านั้น ไม่แตะ `main.py`/schema/DB/`office.html`):** `showAssetResult()` — Computer ที่ master **มี** Serial ขึ้น VERIFIED (`rMatch`) + `commit/queueScanLog('matched',{})` ทันที ไม่บังคับกด "Serial matches" (ยึด master เป็นหลัก); Computer ที่ master **ไม่มี** Serial (เดิมผ่านอัตโนมัติ) ขึ้นการ์ดโทน amber `rSerialMissing()` ให้กรอก Serial จากเครื่อง (บังคับ) + รูป/remark (optional) แล้วกด SAVE SERIAL → `doSerialNew()` บันทึก `matched` + `serial_found` + `serial_match=null` (ไม่มี Serial ให้เทียบ); `rSerial()`/`doSerial()` (ปุ่ม Mismatch — Flag) ยังอยู่ในไฟล์แต่ไม่ถูกเรียกแล้ว; **`office.html` ยังเป็นพฤติกรรมเดิม** (ข้อ 6.8) ต้องแก้ซ้ำเองถ้าต้องการให้เหมือนกัน
 
+38. **Store Scan: แป้นพิมพ์/จุดสถานะ/คำว่า COMPLETE (2026-12-02, `index.html` เท่านั้น ไม่แตะ backend/DB/`office.html`):** (1) ช่องสแกน `#mc` ถูก focus ตลอด (`initUrovoScanner` + interval 3 วินาที) ทำให้แป้นพิมพ์บนจอเด้งตลอด → ตั้ง `inputmode="none"` เป็นค่าเริ่มต้น (เครื่องสแกน HID ยังพิมพ์ลงช่องได้) และมีปุ่มแป้นพิมพ์ `#kb-toggle` (`toggleKeyboard()`/`setKeyboard(on)`) เปิด `inputmode="text"` เมื่อต้องพิมพ์รหัสเอง, ปิดเองหลังกด Search/Enter; (2) ลบแถบสถานะ "Hardware scanner ready / TAP TO FOCUS" ออก ใช้จุด `#sc-dot` หน้าหัวข้อ "สแกนหรือกรอกรหัสทรัพย์สิน" แทน (เขียว = ช่องสแกน focus อยู่, แดง `.off` = ไม่ได้ focus; `updateFocusStatus()` ควบคุม); (3) การ์ดผลสแกนที่พบใน master เปลี่ยนจาก VERIFIED เป็น **COMPLETE** (`rMatch`) และตัวเลือกสถานะ "✓ Complete (matched)" — ค่าที่เก็บยังเป็น `matched`; `dashboard.html`/`office.html` ยังใช้คำเดิม
+
 ---
 
 ## 7. วิธีรัน / Build / Deploy
@@ -284,6 +286,7 @@ Environment variables ที่ backend ต้องการ:
 - **2026-11-21 (บ่าย)** — Store Scan (`index.html`): ออกแบบหน้าตาใหม่ + แก้ตัวเลข Summary ไม่ตรง/ALL ASSETS SCANNED ผิดพลาด (ตัวเลขแหล่งเดียว, สถานะ Master unknown/stale, ล็อกปิดงาน, Scan Log ค้นหา/กรอง) และ Header กลางพร้อมโลโก้ Bata สีขาวทั้ง 3 หน้า (ดูข้อ 6.35–6.36) — ไม่แตะ backend/DB/Dashboard/Office
 - **2026-12-02** — Store Scan (`index.html`): Computer ที่ master มี Serial ผ่านเป็น VERIFIED ทันที; Computer ที่ master ไม่มี Serial ต้องกรอก Serial จากเครื่องผ่านการ์ด `rSerialMissing` (ดูข้อ 6.37) — ไม่แตะ backend/DB/Office
 - **2026-12-02 (บ่าย)** — Store Scan (`index.html`): เปลี่ยนข้อความ "รายงานไม่มี QR" เป็น "ทรัพย์สินไม่มีรหัส" (ปุ่ม/ฟอร์ม/Summary/หน้าต่างปิดงาน); แท็บ "ไม่มี QR" และข้อความอธิบายในฟอร์มยังใช้คำเดิม; `office.html` ยังไม่แก้ — **ข้อสังเกต:** `submitNoQR()` เก็บรายการในหน่วยความจำเท่านั้น ไม่ส่ง backend/ไม่อัปโหลดรูป/ไม่อยู่ใน `saveSession()` (ยังไม่แก้)
+- **2026-12-02 (เย็น)** — Store Scan (`index.html`): แป้นพิมพ์ไม่เด้ง (`inputmode="none"` + ปุ่มเปิดแป้นพิมพ์), จุดสถานะเขียว/แดงแทนแถบ "Hardware scanner ready", เปลี่ยน VERIFIED → COMPLETE (ดูข้อ 6.38) — ไม่แตะ backend/DB/Office
 
 ---
 

@@ -294,10 +294,14 @@ body.in-app .screen{min-height:calc(100vh - 54px);}
 .sc-card-h small{font-weight:400;color:var(--gray3);}
 .sc-card-h-ico{color:var(--red);}
 .sc-dot{width:8px;height:8px;border-radius:50%;background:var(--green);animation:blink 1.5s infinite;}
+.sc-dot.off{background:var(--red);animation:none;}
 .sc-input-wrap{position:relative;}
 .sc-bar-ico{position:absolute;left:12px;top:50%;transform:translateY(-50%);opacity:.35;}
 .sc-input{width:100%;background:var(--offwhite);border:1.5px solid var(--border);border-radius:var(--rs);padding:15px 14px 15px 42px;font-family:var(--mono);font-size:14px;color:var(--gray1);outline:none;transition:border-color .2s,box-shadow .2s;}
 .sc-input:focus{border-color:var(--red);background:#fff;box-shadow:0 0 0 3px rgba(213,0,28,.12);}
+.sc-input{padding-right:52px;}
+.sc-kb{position:absolute;right:6px;top:50%;transform:translateY(-50%);width:44px;height:44px;border:none;background:transparent;border-radius:var(--rs);color:var(--gray3);cursor:pointer;display:flex;align-items:center;justify-content:center;}
+.sc-kb.on{background:var(--red-l);color:var(--red);}
 .sc-search{width:100%;margin-top:10px;display:flex;align-items:center;justify-content:center;gap:8px;padding:13px;background:var(--red);color:#fff;border:none;border-radius:var(--rs);font-family:var(--sans);font-size:15px;font-weight:600;cursor:pointer;}
 .sc-search:active{background:var(--red-d);}
 .sc-link{margin-left:auto;background:none;border:none;color:var(--red);font-size:12px;font-weight:600;cursor:pointer;font-family:var(--sans);}
@@ -489,21 +493,15 @@ body.in-app .screen{min-height:calc(100vh - 54px);}
       </div>
     </section>
 
-    <!-- Scanner status strip -->
-    <div class="sc-strip" onclick="focusScanner()">
-      <span class="sc-strip-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 8h10l3 3v6a2 2 0 0 1-2 2H8l-4-4z"/><path d="M14 8V5"/></svg></span>
-      <div class="sc-strip-t"><b id="sc-stat-txt">Hardware scanner ready</b><small>เครื่องสแกนพร้อมใช้งาน (HID)</small></div>
-      <div id="focus-status" class="sc-strip-badge">READY</div>
-    </div>
-
-    <!-- Scan input -->
+    <!-- Scan input (จุดสถานะหน้าหัวข้อ: เขียว = พร้อมสแกน, แดง = ยังไม่ active แตะเพื่อเปิดใช้งาน — แทนแถบสถานะเดิม) -->
     <section class="sc-card" onclick="focusScanner()">
-      <div class="sc-card-h"><span class="sc-dot"></span>สแกนหรือกรอกรหัสทรัพย์สิน <small>(Asset Code)</small></div>
+      <div class="sc-card-h"><span class="sc-dot" id="sc-dot" role="status" aria-label="เครื่องสแกนพร้อมใช้งาน" title="เครื่องสแกนพร้อมใช้งาน"></span>สแกนหรือกรอกรหัสทรัพย์สิน <small>(Asset Code)</small></div>
       <div class="sc-input-row">
         <div class="sc-input-wrap">
           <svg class="sc-bar-ico" width="20" height="20" viewBox="0 0 24 24" fill="none"><rect x="2" y="4" width="2" height="16" fill="currentColor"/><rect x="5" y="4" width="1" height="16" fill="currentColor"/><rect x="7" y="4" width="3" height="16" fill="currentColor"/><rect x="11" y="4" width="1" height="16" fill="currentColor"/><rect x="13" y="4" width="2" height="16" fill="currentColor"/><rect x="16" y="4" width="1" height="16" fill="currentColor"/><rect x="18" y="4" width="3" height="16" fill="currentColor"/></svg>
-          <input id="mc" class="sc-input" placeholder="สแกน Barcode / QR หรือพิมพ์รหัส"
+          <input id="mc" class="sc-input" placeholder="สแกน Barcode / QR หรือพิมพ์รหัส" inputmode="none"
             autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false"/>
+          <button type="button" class="sc-kb" id="kb-toggle" onclick="toggleKeyboard()" aria-label="เปิด/ปิดแป้นพิมพ์" aria-pressed="false" title="เปิด/ปิดแป้นพิมพ์ (พิมพ์รหัสเอง)"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="2.5" y="6" width="19" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></svg></button>
         </div>
       </div>
       <button class="sc-search" onclick="handleManual()"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>ค้นหา (Search)</button>
@@ -685,7 +683,7 @@ body.in-app .screen{min-height:calc(100vh - 54px);}
     <div class="fg" style="margin-bottom:14px;">
       <div class="fl">สถานะ</div>
       <select class="fi" id="edit-type">
-        <option value="matched">✓ Verified (matched)</option>
+        <option value="matched">✓ Complete (matched)</option>
         <option value="mismatch">! Serial Mismatch</option>
         <option value="unmatched">? Unmatched</option>
       </select>
@@ -1062,21 +1060,34 @@ window.addEventListener('load', async () => {
 });
 
 // ── UROVO SCANNER ────────────────────────────────────────────
+// CHANGE (2026-12-02): ช่อง #mc ถูก focus ตลอด (เครื่องสแกน HID ต้องมี focus) ทำให้แป้นพิมพ์บนจอเด้งตลอด
+// ตั้ง inputmode="none" เป็นค่าเริ่มต้น → แป้นพิมพ์ไม่เด้ง แต่เครื่องสแกน HID ยังพิมพ์ลงช่องได้ปกติ
+// ปุ่มแป้นพิมพ์ข้างช่อง (#kb-toggle) เปิด inputmode="text" เมื่อต้องพิมพ์รหัสเอง และกลับเป็น none หลังสแกน/ค้นหา
+function setKeyboard(on) {
+  const mc = document.getElementById('mc');
+  const btn = document.getElementById('kb-toggle');
+  if (!mc) return;
+  mc.setAttribute('inputmode', on ? 'text' : 'none');
+  if (btn) { btn.classList.toggle('on', on); btn.setAttribute('aria-pressed', on ? 'true' : 'false'); }
+  // blur → focus เพื่อให้ browser อ่านค่า inputmode ใหม่ (เปิด/ปิดแป้นพิมพ์ทันที)
+  mc.blur(); mc.focus(); updateFocusStatus(true);
+}
+function toggleKeyboard() {
+  const mc = document.getElementById('mc');
+  setKeyboard(mc?.getAttribute('inputmode') === 'none');
+}
 function focusScanner() {
   const mc = document.getElementById('mc');
   if (mc) { mc.focus(); updateFocusStatus(true); }
 }
+// CHANGE (2026-12-02): เอาแถบสถานะ "Hardware scanner ready / TAP TO FOCUS" ออก ใช้จุดสีหน้าหัวข้อ "สแกนหรือกรอกรหัสทรัพย์สิน" แทน
+// เขียว = ช่องสแกน focus อยู่ (พร้อมสแกน) / แดง = ไม่ได้ focus (แตะการ์ดสแกนเพื่อเปิดใช้งาน)
 function updateFocusStatus(focused) {
-  const el = document.getElementById('focus-status');
-  const st = document.getElementById('sc-stat-txt');
-  if (!el) return;
-  if (focused) {
-    el.style.background='rgba(255,255,255,.2)'; el.style.color='#fff'; el.textContent='READY';
-    if(st) st.textContent='Hardware scanner ready';
-  } else {
-    el.style.background='rgba(255,255,255,.1)'; el.style.color='rgba(255,255,255,.6)'; el.textContent='TAP TO FOCUS';
-    if(st) st.textContent='Tap screen to activate';
-  }
+  const dot = document.getElementById('sc-dot');
+  if (!dot) return;
+  dot.classList.toggle('off', !focused);
+  const t = focused ? 'เครื่องสแกนพร้อมใช้งาน' : 'เครื่องสแกนยังไม่พร้อม — แตะที่การ์ดสแกนเพื่อเปิดใช้งาน';
+  dot.setAttribute('aria-label', t); dot.title = t;
 }
 function initUrovoScanner() {
   const mc = document.getElementById('mc');
@@ -1094,6 +1105,7 @@ function initUrovoScanner() {
       if (val && !S.cd) {
         mc.value = '';
         S.cd = true; setTimeout(() => S.cd = false, 2500);
+        if (mc.getAttribute('inputmode') === 'text') setKeyboard(false);  // ปิดแป้นพิมพ์หลังกด Enter
         scan(val.toUpperCase());
       }
       return;
@@ -1329,6 +1341,7 @@ async function handleManual() {
   const v = document.getElementById('mc').value.trim().toUpperCase();
   if (!v) return;
   document.getElementById('mc').value = '';
+  if (document.getElementById('mc').getAttribute('inputmode') === 'text') setKeyboard(false);  // ปิดแป้นพิมพ์หลังค้นหา
   await scan(v);
 }
 // (เดิมมี document.addEventListener('keypress', ...) คอยดัก Enter ซ้ำกับ
@@ -1339,7 +1352,7 @@ async function handleManual() {
 // ── RENDER CARDS ─────────────────────────────────────────────
 function rMatch(k,a){ return `
 <div class="rc matched">
-  <div class="rc-hdr"><div class="rc-ico">✓</div><div><div class="rc-lbl">Asset found in system</div><div class="rc-txt">VERIFIED</div></div></div>
+  <div class="rc-hdr"><div class="rc-ico">✓</div><div><div class="rc-lbl">Asset found in system</div><div class="rc-txt">COMPLETE</div></div></div>
   <div class="rc-body">
     <div class="ir"><span class="il">QR Key</span><span class="iv ac">${k}</span></div>
     <div class="ir"><span class="il">Name</span><span class="iv">${a.name}</span></div>
