@@ -203,6 +203,8 @@
 
 41. **ลบรายการถือครองที่มอบผิดคน (2026-12-02, `main.py` + `dashboard.html`, ไม่ต้องรัน migration):** drawer พนักงาน (`#empDrawer`) มีปุ่ม "ลบ" (`deleteHolding(id)`) ทั้งรายการ "กำลังถือครอง" และ "ประวัติ" → `DELETE /hq/employee-holdings/{id}?restore_previous=` (hq_admin เท่านั้น) **ลบแถวทิ้งถาวร ไม่เก็บประวัติและไม่มี audit log** ตามที่ผู้ใช้ต้องการ (ย้อนกลับไม่ได้ ต่างจากรับคืน/โอนที่เก็บประวัติ); ถ้ารายการที่ลบเป็นรายการถืออยู่ที่เกิดจากการโอน (`start_source='transfer'`) หน้าเว็บถามเพิ่มว่าจะคืนให้ผู้ถือก่อนหน้าไหม — ตกลง = `restore_previous=true` → backend เปิดรายการก่อนหน้าของ `asset_key` เดียวกันที่ปิดด้วย `ended_reason='transfer'` กลับเป็นถืออยู่ (`ended_at/ended_reason = NULL`); ทดสอบหน้าเว็บด้วยข้อมูลจำลองผ่าน **แต่ endpoint ยังไม่ได้ทดสอบกับ Postgres จริง**; deploy `main.py` ทำให้ทุกคน logout (session ใน memory)
 
+42. **การ์ดอายุอุปกรณ์ 5+/5 ในหน้า Employee แบบใหม่ (2026-12-02, `dashboard.html` ฝั่ง client เท่านั้น ไม่แตะ backend/DB) — แทนที่รูปแบบ "แสดงรายชื่อ + ปุ่มเรียง" ในข้อ 6.32:** `#empAgeCards` แสดงเฉพาะจำนวนรวม (นับพนักงาน active ที่ `empAgeFlag` เป็น `over`/`soon`) ไม่มีรายชื่อและไม่มีปุ่มเรียงแล้ว (ลบ `toggleEmpAgeSort`/`empAgeSort`); คลิกการ์ด → `setEmpAgeCard(kind)` ตั้ง `#empAgeFilter` (คลิกซ้ำ = ยกเลิก) และ **ล้างตัวกรองแผนก + ช่องค้นหา** เพื่อให้จำนวนแถวในตารางเท่ากับตัวเลขบนการ์ด; `renderEmployeeList()` กรองอายุเฉพาะพนักงาน `is_active !== false`; การ์ดแผนก (`#empDeptGrid`) ไม่เปลี่ยน; ทดสอบด้วยข้อมูลจำลองผ่าน ยังไม่ได้ทดสอบกับข้อมูลจริง
+
 ---
 
 ## 7. วิธีรัน / Build / Deploy
@@ -292,6 +294,7 @@ Environment variables ที่ backend ต้องการ:
 - **2026-12-02** — `dashboard.html`: แก้ปุ่มถัดไป/ก่อนหน้าของ Asset Summary ให้แบ่งหน้าได้จริง หน้าละ 25 แถว (ดูข้อ 6.39) — ฝั่ง client เท่านั้น ไม่แตะ backend/DB
 - **2026-12-02 (ค่ำ)** — `dashboard.html`: การ์ด KPI ของ Asset Summary นับตามสาขาที่เลือก (ไม่เลือก = ทั้งหมด) (ดูข้อ 6.40) — ฝั่ง client เท่านั้น ไม่แตะ backend/DB
 - **2026-12-02 (เย็น)** — ลบรายการถือครองที่มอบผิดคนแบบไม่เก็บประวัติ: `DELETE /hq/employee-holdings/{id}` (`main.py`) + ปุ่ม "ลบ" ใน drawer พนักงาน (`dashboard.html`) (ดูข้อ 6.41)
+- **2026-12-02 (เย็น 2)** — หน้า Employee: การ์ดอายุอุปกรณ์ 5+/5 เหลือเฉพาะจำนวนรวม คลิกเพื่อกรองตาราง (ดูข้อ 6.42) — ฝั่ง client เท่านั้น
 - **2026-11-21 (บ่าย)** — Store Scan (`index.html`): ออกแบบหน้าตาใหม่ + แก้ตัวเลข Summary ไม่ตรง/ALL ASSETS SCANNED ผิดพลาด (ตัวเลขแหล่งเดียว, สถานะ Master unknown/stale, ล็อกปิดงาน, Scan Log ค้นหา/กรอง) และ Header กลางพร้อมโลโก้ Bata สีขาวทั้ง 3 หน้า (ดูข้อ 6.35–6.36) — ไม่แตะ backend/DB/Dashboard/Office
 - **2026-12-02** — Store Scan (`index.html`): Computer ที่ master มี Serial ผ่านเป็น VERIFIED ทันที; Computer ที่ master ไม่มี Serial ต้องกรอก Serial จากเครื่องผ่านการ์ด `rSerialMissing` (ดูข้อ 6.37) — ไม่แตะ backend/DB/Office
 - **2026-12-02 (บ่าย)** — Store Scan (`index.html`): เปลี่ยนข้อความ "รายงานไม่มี QR" เป็น "ทรัพย์สินไม่มีรหัส" (ปุ่ม/ฟอร์ม/Summary/หน้าต่างปิดงาน); แท็บ "ไม่มี QR" และข้อความอธิบายในฟอร์มยังใช้คำเดิม; `office.html` ยังไม่แก้ — **ข้อสังเกต:** `submitNoQR()` เก็บรายการในหน่วยความจำเท่านั้น ไม่ส่ง backend/ไม่อัปโหลดรูป/ไม่อยู่ใน `saveSession()` (ยังไม่แก้)

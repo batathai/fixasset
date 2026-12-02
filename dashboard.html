@@ -331,23 +331,21 @@
   .emp-dept-card .dc-n{float:none;white-space:nowrap;}
   /* การ์ดอายุอุปกรณ์: ใครอยู่กลุ่มไหน */
   .emp-age-cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:6px 0 14px;}
-  .emp-age-card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-lg);padding:12px 14px;border-top:3px solid #6D28D9;}
+  .emp-age-card{font:inherit;text-align:left;color:var(--ink);cursor:pointer;display:grid;grid-template-columns:auto 1fr auto;grid-template-areas:"b t n" "h h h";align-items:center;column-gap:12px;row-gap:6px;background:var(--surface);border:1px solid var(--line);border-top:3px solid #6D28D9;border-radius:var(--r-lg);padding:12px 16px;transition:box-shadow .15s,background .15s,border-color .15s;}
   .emp-age-card.soon{border-top-color:#D97706;}
-  .emp-age-head{display:flex;align-items:center;gap:8px;margin-bottom:8px;}
-  .emp-age-head .eh-title{font-weight:700;font-size:14px;}
-  .emp-age-head .eh-sub{font-size:12px;color:var(--ink-3);}
-  .emp-age-head .eh-n{margin-left:auto;font-weight:700;font-size:20px;}
-  .emp-age-list{display:flex;flex-wrap:wrap;gap:6px;max-height:96px;overflow:auto;}
-  .emp-age-person{font:inherit;font-size:12.5px;background:var(--page);border:1px solid var(--line);border-radius:999px;padding:3px 10px;cursor:pointer;color:var(--ink);}
-  .emp-age-person:hover{border-color:var(--ink-4);}
-  .emp-age-person small{color:var(--ink-3);margin-left:4px;}
-  .emp-age-empty{font-size:12.5px;color:var(--ink-3);}
-  .emp-age-card.sel{box-shadow:0 0 0 1px currentColor inset;background:var(--page);}
+  .emp-age-card:hover{border-color:var(--ink-4);box-shadow:0 2px 8px rgba(11,31,68,.08);}
+  .emp-age-card:focus-visible{outline:2px solid var(--ink);outline-offset:2px;}
+  .emp-age-card .emp-age{grid-area:b;}
+  .emp-age-card .eac-txt{grid-area:t;display:flex;flex-direction:column;min-width:0;}
+  .emp-age-card .eh-title{font-weight:700;font-size:14px;}
+  .emp-age-card .eh-sub{font-size:12px;color:var(--ink-3);}
+  .emp-age-card .eac-num{grid-area:n;font-weight:700;font-size:30px;line-height:1;font-variant-numeric:tabular-nums;}
+  .emp-age-card .eac-num small{font-size:13px;font-weight:600;color:var(--ink-2);margin-left:4px;}
+  .emp-age-card .eac-hint{grid-area:h;font-size:11.5px;color:var(--ink-3);}
+  .emp-age-card.sel{background:var(--page);box-shadow:0 0 0 1px currentColor inset;}
   .emp-age-card.over.sel{color:#6D28D9;} .emp-age-card.soon.sel{color:#D97706;}
-  .emp-age-card .emp-age-head{cursor:pointer;}
-  .emp-age-card .eh-n{color:var(--ink);}
-  .eh-sort{font:inherit;font-size:11.5px;color:var(--ink-2);background:#fff;border:1px solid var(--line);border-radius:999px;padding:2px 9px;cursor:pointer;margin-left:6px;}
-  .eh-sort:hover{border-color:var(--ink-4);}
+  .emp-age-card.sel .eh-title,.emp-age-card.sel .eac-num{color:var(--ink);}
+  .emp-age-card.sel .eac-hint{color:currentColor;font-weight:600;}
   @media (max-width:767px){.emp-age-cards{grid-template-columns:1fr;}}
   .hold-btns{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;}
   .hold-form{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px;}
@@ -3861,46 +3859,35 @@ function renderEmpDeptGrid(chipData, selectedDept){
   }).join('');
 }
 
-// การ์ดอายุอุปกรณ์: 5+ (ครบ 5 ปีแล้ว) และ 5 (จะครบในปีนี้) — แสดงชื่อพนักงานที่อยู่ในแต่ละกลุ่ม คลิกชื่อเพื่อเปิดรายละเอียด
-var empAgeSort = { over: 'name', soon: 'name' };
-var EMP_SORT_LABEL = { name: 'ชื่อ A–Z', dept: 'แผนก' };
-function toggleEmpAgeSort(kind, ev){
-  if(ev && ev.stopPropagation) ev.stopPropagation();
-  empAgeSort[kind] = empAgeSort[kind] === 'name' ? 'dept' : 'name';
-  renderEmployeeList();
-}
-// คลิกการ์ด = กรองตารางเป็นกลุ่มนั้น (คลิกซ้ำเพื่อยกเลิก)
+// การ์ดอายุอุปกรณ์: 5+ (ครบ 5 ปีแล้ว) และ 5 (จะครบในปีนี้) — แสดงเฉพาะจำนวนรวม คลิกเพื่อกรองตารางให้เหลือเฉพาะพนักงานกลุ่มนั้น (คลิกซ้ำเพื่อยกเลิก)
 function setEmpAgeCard(kind){
   var sel = document.getElementById('empAgeFilter');
-  sel.value = (sel.value === kind) ? 'all' : kind;
+  var on = sel.value !== kind;
+  sel.value = on ? kind : 'all';
+  if(on){      // เลือกกลุ่มอายุ = ดูทั้งกลุ่ม: ล้างแผนก/คำค้นเพื่อให้จำนวนในตารางเท่ากับตัวเลขบนการ์ด
+    document.getElementById('empDeptFilter').value = 'all';
+    document.getElementById('empSearch').value = '';
+  }
   renderEmployeeList();
 }
 function renderEmpAgeCards(chipData){
   var el = document.getElementById('empAgeCards');
   if(!el) return;
-  var groups = { over: [], soon: [] };
+  var n = { over: 0, soon: 0 };
   employees.forEach(function(e){
     if(e.is_active === false) return;
     var f = empAgeFlag(chipData, e.employee_id);
-    if(f) groups[f].push(e);
+    if(f) n[f]++;
   });
   var curF = document.getElementById('empAgeFilter').value;
+  var hasData = employeeHoldings.length > 0;
   function card(kind, badge, title, sub){
-    var list = groups[kind].slice().sort(function(x, y){
-      if(empAgeSort[kind] === 'dept'){
-        var dx = empDeptCode(x) || '~', dy = empDeptCode(y) || '~';
-        if(dx !== dy) return dx.localeCompare(dy, 'en', { numeric: true });
-      }
-      return String(x.full_name || '').localeCompare(String(y.full_name || ''), 'en');
-    });
-    var body = list.length ? list.map(function(e){
-      var id = String(e.employee_id).replace(/'/g, "\\'");
-      return '<button class="emp-age-person" onclick="openEmpDrawer(\'' + id + '\')" title="ดูอุปกรณ์ที่ถือและประวัติ">' + _hmEsc(e.full_name) + (empDeptCode(e) ? '<small>' + _hmEsc(empDeptCode(e)) + '</small>' : '') + '</button>';
-    }).join('') : '<span class="emp-age-empty">' + (employeeHoldings.length ? 'ไม่มีพนักงานในกลุ่มนี้' : 'ยังไม่มีข้อมูลอุปกรณ์ที่ถือครอง') + '</span>';
-    return '<div class="emp-age-card ' + kind + (curF === kind ? ' sel' : '') + '"><div class="emp-age-head" onclick="setEmpAgeCard(\'' + kind + '\')" title="คลิกเพื่อกรองตารางเป็นกลุ่มนี้ (คลิกซ้ำเพื่อยกเลิก)"><b class="emp-age ' + kind + '">' + badge + '</b>'
-      + '<span><span class="eh-title">' + title + '</span><br><span class="eh-sub">' + sub + '</span></span>'
-      + '<span class="eh-n">' + list.length + ' คน</span>'
-      + '<button class="eh-sort" onclick="toggleEmpAgeSort(\'' + kind + '\', event)" title="สลับการเรียงรายชื่อ">เรียง: ' + EMP_SORT_LABEL[empAgeSort[kind]] + ' ⇅</button></div><div class="emp-age-list">' + body + '</div></div>';
+    var on = curF === kind;
+    return '<button type="button" class="emp-age-card ' + kind + (on ? ' sel' : '') + '" onclick="setEmpAgeCard(\'' + kind + '\')" aria-pressed="' + on + '" title="คลิกเพื่อกรองตารางเหลือเฉพาะกลุ่มนี้ (คลิกซ้ำเพื่อยกเลิก)">'
+      + '<b class="emp-age ' + kind + '">' + badge + '</b>'
+      + '<span class="eac-txt"><span class="eh-title">' + title + '</span><span class="eh-sub">' + sub + '</span></span>'
+      + '<span class="eac-num">' + (hasData ? n[kind].toLocaleString() : '—') + '<small>คน</small></span>'
+      + '<span class="eac-hint">' + (on ? '✓ กำลังกรอง · คลิกเพื่อยกเลิก' : 'คลิกเพื่อดูรายชื่อ') + '</span></button>';
   }
   el.innerHTML = card('over', '5+', 'ถืออุปกรณ์เกิน 5 ปีแล้ว', 'ควรเปลี่ยน') + card('soon', '5', 'จะครบ 5 ปีในปีนี้', 'วางแผนเปลี่ยน');
 }
@@ -3930,7 +3917,7 @@ function renderEmployeeList(){
   var filtered = employees.filter(function(e){
     var mDept = deptF === 'all' || empDeptCode(e) === deptF;
     var fl = empAgeFlag(chipData, e.employee_id);
-    var mAge = ageF === 'all' || (ageF === 'flag' ? !!fl : fl === ageF);
+    var mAge = ageF === 'all' || (e.is_active !== false && (ageF === 'flag' ? !!fl : fl === ageF));
     var mSearch = !term ||
       (e.employee_id || '').toLowerCase().indexOf(term) > -1 ||
       (e.full_name || '').toLowerCase().indexOf(term) > -1;
