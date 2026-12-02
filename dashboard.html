@@ -4551,10 +4551,13 @@ function renderAssetSummary(){
   populateBranchFilter();
   var all = allAssetsFlat().filter(function(a){ return !asDeletedCodes[a.code]; });
 
-  document.getElementById('asTotal').textContent = all.length.toLocaleString();
-  document.getElementById('asVerified').textContent = all.filter(function(a){ return a.status === 'verified'; }).length.toLocaleString();
-  document.getElementById('asPending').textContent = all.filter(function(a){ return a.status === 'pending'; }).length.toLocaleString();
-  document.getElementById('asMissing').textContent = all.filter(function(a){ return a.status === 'missing'; }).length.toLocaleString();
+  // การ์ด KPI: เลือกสาขา → นับเฉพาะ Asset ของสาขานั้น; ไม่เลือก (ทุกสาขา) → นับทั้งหมด (ไม่ขึ้นกับคำค้น/สถานะ)
+  var kpiBranch = document.getElementById('asBranchFilter').value;
+  var kpiBase = kpiBranch === 'all' ? all : all.filter(function(a){ return a.branch === kpiBranch; });
+  document.getElementById('asTotal').textContent = kpiBase.length.toLocaleString();
+  document.getElementById('asVerified').textContent = kpiBase.filter(function(a){ return a.status === 'verified'; }).length.toLocaleString();
+  document.getElementById('asPending').textContent = kpiBase.filter(function(a){ return a.status === 'pending'; }).length.toLocaleString();
+  document.getElementById('asMissing').textContent = kpiBase.filter(function(a){ return a.status === 'missing'; }).length.toLocaleString();
 
   var tbody = document.getElementById('asRows');
   if(asLoading){

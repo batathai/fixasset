@@ -199,6 +199,8 @@
 
 39. **แบ่งหน้า Asset Summary (2026-12-02, `dashboard.html` ฝั่ง client เท่านั้น ไม่แตะ backend/DB):** เดิมปุ่ม "ก่อนหน้า/ถัดไป" ใต้ตารางเป็นแค่ `showToast(...)` (ไม่เคยแบ่งหน้าจริง) และตารางตัดที่ `filtered.slice(0,25)` ทำให้เห็นได้แค่ 25 แถวแรก — ตอนนี้ `renderAssetSummary()` แบ่งหน้าละ `AS_PAGE_SIZE = 25` ด้วยตัวแปร `asPage`/`asPageKey`, ปุ่มเรียก `asGoPage(±1)`, ป้ายตำแหน่ง `#asPageInfo`, ปุ่ม `#asPrevBtn`/`#asNextBtn` (disabled ที่หน้าแรก/สุดท้าย), แถบ `#asPagination` ซ่อนเมื่อผลลัพธ์ ≤ 25 แถว; เปลี่ยนตัวกรอง (คำค้น/สาขา/สถานะ/การ์ด KPI) → กลับหน้า 1 (เทียบ `asPageKey`), Refresh ด้วยตัวกรองเดิม → อยู่หน้าเดิม (clamp ไม่เกินหน้าสุดท้าย); เลข # ต่อเนื่องข้ามหน้า; `lastAssetSummaryExportList` ยังเป็นรายการที่กรองแล้ว**ทั้งหมด** (Export CSV/Excel ไม่ถูกตัดตามหน้า); **การพิมพ์ยังได้เฉพาะหน้าปัจจุบัน 25 แถว** (เหมือนเดิม — ถ้าต้องการพิมพ์ครบต้องขยายตอน `beforeprint` แบบหน้า Overview); ทดสอบด้วยข้อมูลจำลอง 60 แถว ผ่าน ยังไม่ได้ทดสอบกับข้อมูลจริง
 
+40. **การ์ด KPI ของ Asset Summary ตามสาขาที่เลือก (2026-12-02, `dashboard.html` ฝั่ง client เท่านั้น ไม่แตะ backend/DB):** การ์ด Total/Verified/Pending/Missing (`#asTotal/#asVerified/#asPending/#asMissing`) ใน `renderAssetSummary()` นับจาก `kpiBase` = Asset ของสาขาที่เลือกใน `#asBranchFilter` (เทียบ `a.branch`) หรือทั้งหมดเมื่อเลือก "ทุกสาขา"; **ไม่ขึ้นกับคำค้น/ตัวกรองสถานะ/การ์ดที่คลิก** (เพื่อให้ภาพรวมของสาขายังครบ และการคลิกการ์ดเพื่อกรองยังทำงานเหมือนเดิม); เดิมการ์ดนับทั้งระบบเสมอ; ชื่อสาขาซ้ำกันจะถูกนับรวม (ตารางก็นับรวมเหมือนกัน); ทดสอบด้วยข้อมูลจำลอง ผ่าน ยังไม่ได้ทดสอบกับข้อมูลจริง
+
 ---
 
 ## 7. วิธีรัน / Build / Deploy
@@ -286,6 +288,7 @@ Environment variables ที่ backend ต้องการ:
 - **2026-11-20 (ค่ำ)** — เพิ่มชนิดอุปกรณ์ถือครอง **UPS** (`main.py`, `dashboard.html`, `template_employee_holdings.xlsx`; ดูข้อ 6.33); หน้า Employee: การ์ดอายุ 5+/5 ที่กรอง/เรียงได้ + การ์ดแผนกไอคอน (ดูข้อ 6.32)
 - **2026-11-21** — Compact layout ซูม 100% ของ `dashboard.html` (ดูข้อ 6.34) — CSS เท่านั้น ไม่แตะ backend/DB
 - **2026-12-02** — `dashboard.html`: แก้ปุ่มถัดไป/ก่อนหน้าของ Asset Summary ให้แบ่งหน้าได้จริง หน้าละ 25 แถว (ดูข้อ 6.39) — ฝั่ง client เท่านั้น ไม่แตะ backend/DB
+- **2026-12-02 (ค่ำ)** — `dashboard.html`: การ์ด KPI ของ Asset Summary นับตามสาขาที่เลือก (ไม่เลือก = ทั้งหมด) (ดูข้อ 6.40) — ฝั่ง client เท่านั้น ไม่แตะ backend/DB
 - **2026-11-21 (บ่าย)** — Store Scan (`index.html`): ออกแบบหน้าตาใหม่ + แก้ตัวเลข Summary ไม่ตรง/ALL ASSETS SCANNED ผิดพลาด (ตัวเลขแหล่งเดียว, สถานะ Master unknown/stale, ล็อกปิดงาน, Scan Log ค้นหา/กรอง) และ Header กลางพร้อมโลโก้ Bata สีขาวทั้ง 3 หน้า (ดูข้อ 6.35–6.36) — ไม่แตะ backend/DB/Dashboard/Office
 - **2026-12-02** — Store Scan (`index.html`): Computer ที่ master มี Serial ผ่านเป็น VERIFIED ทันที; Computer ที่ master ไม่มี Serial ต้องกรอก Serial จากเครื่องผ่านการ์ด `rSerialMissing` (ดูข้อ 6.37) — ไม่แตะ backend/DB/Office
 - **2026-12-02 (บ่าย)** — Store Scan (`index.html`): เปลี่ยนข้อความ "รายงานไม่มี QR" เป็น "ทรัพย์สินไม่มีรหัส" (ปุ่ม/ฟอร์ม/Summary/หน้าต่างปิดงาน); แท็บ "ไม่มี QR" และข้อความอธิบายในฟอร์มยังใช้คำเดิม; `office.html` ยังไม่แก้ — **ข้อสังเกต:** `submitNoQR()` เก็บรายการในหน่วยความจำเท่านั้น ไม่ส่ง backend/ไม่อัปโหลดรูป/ไม่อยู่ใน `saveSession()` (ยังไม่แก้)
