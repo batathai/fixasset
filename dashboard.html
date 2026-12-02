@@ -401,6 +401,8 @@
   .row-time{color:var(--ink-3);font-size:13px;}
   .row-action{background:var(--surface);border:1px solid var(--line-2);border-radius:var(--r-sm);padding:6px 12px;font-size:13px;font-weight:500;color:var(--ink);}
   .row-action:hover{background:var(--surface-1);border-color:var(--ink-4);}
+  .row-action.danger{color:var(--red-500,#D5001C);border-color:#f0b4bb;}
+  .row-action.danger:hover{background:#fdecee;border-color:var(--red-500,#D5001C);}
 
   /* ---------- drawer ---------- */
   .overlay{position:fixed;inset:0;background:rgba(20,22,27,.45);z-index:90;display:none;}
@@ -3607,7 +3609,8 @@ function renderEmpDrawer(){
       + '<div class="hold-meta">' + _hmEsc(v.why) + '</div>'
       + '<div class="hold-btns"><button class="row-action" onclick="startEditHolding(' + h.id + ')">แก้ไข</button>'
       + '<button class="row-action" onclick="startReplaceHolding(' + h.id + ')">เปลี่ยนเครื่อง</button>'
-      + '<button class="row-action" onclick="returnHolding(' + h.id + ')">รับคืน</button></div></div>';
+      + '<button class="row-action" onclick="returnHolding(' + h.id + ')">รับคืน</button>'
+      + '<button class="row-action danger" onclick="deleteHolding(' + h.id + ')">ลบ</button></div></div>';
   }).join('') : '<p style="font-size:13px;color:var(--ink-3);">ยังไม่มีอุปกรณ์ที่ถือครอง</p>';
   html += '<p class="hold-sec">ประวัติที่เคยถือ (' + past.length + ')</p>';
   html += past.length ? past.map(function(h){
@@ -3618,7 +3621,8 @@ function renderEmpDrawer(){
       + '<div class="hold-meta">' + _hmEsc(h.started_at ? String(h.started_at).slice(0, 10) : 'ไม่ทราบ') + ' → ' + _hmEsc(String(h.ended_at).slice(0, 10)) + (h.started_at ? ' · นาน ' + _hmEsc(durationLabel(h.started_at, h.ended_at)) : '') + '</div>'
       + '<div class="hold-meta">' + _hmEsc([h.serial_no && ('Serial ' + h.serial_no), h.asset_code].filter(Boolean).join(' · ')) + '</div>'
       + '<div class="hold-meta hold-flow">' + flow + '</div>'
-      + '<div class="hold-btns"><button class="row-action" onclick="startEditHolding(' + h.id + ')">แก้ไข</button></div></div>';
+      + '<div class="hold-btns"><button class="row-action" onclick="startEditHolding(' + h.id + ')">แก้ไข</button>'
+      + '<button class="row-action danger" onclick="deleteHolding(' + h.id + ')">ลบ</button></div></div>';
   }).join('') : '<p style="font-size:13px;color:var(--ink-3);">ยังไม่มีประวัติ</p>';
   var rep0 = empReplaceId ? employeeHoldings.filter(function(x){ return x.id === empReplaceId; })[0] : null;
   html += '<p class="hold-sec">' + (rep0 ? 'เปลี่ยนเครื่อง' : 'มอบ Asset ให้คนนี้') + '</p>'
@@ -3753,6 +3757,24 @@ async function submitManualAdd(){
     showToast('เพิ่ม ' + serial + ' ให้ ' + e.full_name + ' แล้ว' + (r.previous_holder ? ' (โอนจาก ' + r.previous_holder + ')' : '') + (hit ? '' : ' — ยังไม่พบใน Asset Summary'));
     await loadEmployeeHoldings(); renderEmpDrawer(); renderEmployeeList();
   } catch(err){ showToast('เพิ่มไม่สำเร็จ: ' + err.message); }
+  finally { hideBataLoading(); }
+}
+async function deleteHolding(id){
+  var h = employeeHoldings.filter(function(x){ return x.id === id; })[0];
+  if(!h) return;
+  var label = h.device_type + (h.model ? ' ' + h.model : '') + (h.serial_no ? ' · ' + h.serial_no : (h.asset_code ? ' · ' + h.asset_code : ''));
+  if(!confirm('ลบรายการนี้ถาวร?\n\n' + label + '\nผู้ถือ: ' + h.person_name + '\n\nรายการจะหายไปและไม่เก็บประวัติ ย้อนกลับไม่ได้')) return;
+  var restore = false;
+  var pv = (!h.ended_at && h.start_source === 'transfer') ? holdingPrev(h) : null;
+  if(pv && pv.ended_reason === 'transfer'){
+    restore = confirm('รายการนี้ถูกสร้างจากการโอนจาก "' + pv.person_name + '"\n\nให้ ' + pv.person_name + ' กลับมาเป็นผู้ถือเครื่องนี้ตามเดิมหรือไม่?\n\nตกลง = คืนให้ ' + pv.person_name + '\nยกเลิก = ลบอย่างเดียว (เครื่องจะไม่มีผู้ถือ)');
+  }
+  showBataLoading('กำลังลบรายการ...');
+  try{
+    await apiFetch('/hq/employee-holdings/' + id + (restore ? '?restore_previous=true' : ''), { method: 'DELETE' });
+    showToast(restore ? 'ลบแล้ว และคืนให้ผู้ถือเดิม' : 'ลบรายการแล้ว');
+    await loadEmployeeHoldings(); renderEmpDrawer(); renderEmployeeList();
+  } catch(err){ showToast('ลบไม่สำเร็จ: ' + err.message); }
   finally { hideBataLoading(); }
 }
 async function returnHolding(id){

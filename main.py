@@ -695,6 +695,32 @@ def hq_edit_employee_holding(holding_id: int, req: HoldingEdit, db=Depends(get_d
     db.commit()
     return {"ok": True, "id": holding_id, "asset_key": key}
 
+@app.delete("/hq/employee-holdings/{holding_id}")
+def hq_delete_employee_holding(holding_id: int, restore_previous: bool = False, db=Depends(get_db), user=Depends(get_current_user)):
+    """ลบรายการถือครองที่บันทึกผิดคนทิ้งถาวร (ไม่เก็บประวัติ ไม่มี audit log ตามที่ผู้ใช้ต้องการ)
+    restore_previous=true: ถ้ารายการนี้ถูกสร้างจากการโอน และรายการก่อนหน้าของอุปกรณ์เดียวกันถูกปิดด้วย 'transfer'
+    → เปิดรายการก่อนหน้ากลับมาเป็น 'ถืออยู่' (ended_at/ended_reason = NULL)"""
+    if user["role"] != "hq_admin":
+        raise HTTPException(status_code=403, detail="HQ admin only")
+    cur = db.cursor()
+    cur.execute("""SELECT id, asset_key, ended_at, start_source FROM employee_holdings
+                   WHERE id = %s AND COALESCE(is_active, true) = true""", (holding_id,))
+    row = cur.fetchone()
+    if not row:
+        raise HTTPException(status_code=404, detail="ไม่พบรายการถือครอง (อาจถูกลบไปแล้ว)")
+    restored = None
+    if restore_previous and row["ended_at"] is None and row["asset_key"]:
+        cur.execute("""SELECT id FROM employee_holdings
+                       WHERE asset_key = %s AND id < %s AND ended_reason = 'transfer' AND ended_at IS NOT NULL
+                         AND COALESCE(is_active, true) = true ORDER BY id DESC LIMIT 1""", (row["asset_key"], holding_id))
+        prev = cur.fetchone()
+        if prev:
+            cur.execute("UPDATE employee_holdings SET ended_at = NULL, ended_reason = NULL WHERE id = %s", (prev["id"],))
+            restored = prev["id"]
+    cur.execute("DELETE FROM employee_holdings WHERE id = %s", (holding_id,))
+    db.commit()
+    return {"ok": True, "id": holding_id, "restored_id": restored}
+
 
 # ════════════════════════════════════════════════════════════════
 # AUDIT SESSIONS
