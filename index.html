@@ -545,7 +545,7 @@ body.in-app .screen{min-height:calc(100vh - 54px);}
     <!-- Actions -->
     <div class="sc-actions">
       <button class="sc-act primary" onclick="focusScanner()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/><path d="M4 12h16"/></svg><span>เริ่มสแกนทรัพย์สิน<small>Scan Asset</small></span></button>
-      <button class="sc-act" onclick="openNoQR()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M9 9l6 6M15 9l-6 6"/></svg><span>รายงานไม่มี QR<small>Report Missing QR</small></span></button>
+      <button class="sc-act" onclick="openNoQR()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M9 9l6 6M15 9l-6 6"/></svg><span>ทรัพย์สินไม่มีรหัส<small>Asset Without Code</small></span></button>
     </div>
     <div class="js-close-hint sc-close-hint" style="display:none">ปิดงานไม่ได้จนกว่าจะตรวจสอบข้อมูล Master ล่าสุดสำเร็จ</div>
     <button class="sc-close js-close-btn" onclick="openCloseModal()"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v9"/><path d="M6.4 6.4a8 8 0 1 0 11.2 0"/></svg>ปิดงานตรวจนับ (Close Session)</button>
@@ -623,7 +623,7 @@ body.in-app .screen{min-height:calc(100vh - 54px);}
 <div class="modal-overlay" id="noqr-modal" onclick="if(event.target===this)closeNoQR()">
   <div class="modal-box" style="position:relative;">
     <button class="modal-close" onclick="closeNoQR()">✕</button>
-    <div class="modal-title">🏷 Report Missing QR</div>
+    <div class="modal-title">🏷 Asset Without Code</div>
     <div class="modal-sub">กรอกข้อมูล asset ที่ไม่มี QR label เพื่อแจ้ง HQ ปริ้นส่งมา</div>
 
     <div class="fg" style="margin-bottom:14px;">
@@ -1665,7 +1665,7 @@ function commit(k,n,type,extra={}) {
 //  - done      = รายการใน Master ที่ถูกระบุตัวตนแล้ว (อยู่ใน S.scanned และไม่ใช่ unmatched) — Set จึงไม่นับซ้ำ
 //  - flagged   = ส่วนหนึ่งของ done ที่ serial ไม่ตรง (ยังถือว่าตรวจแล้ว ตามกติกาเดิม แต่แยกให้เห็น)
 //  - unmatched = รหัสที่สแกนแล้วไม่อยู่ใน Master — แยกต่างหาก ไม่เพิ่มความคืบหน้า
-//  - noqr      = รายงานทรัพย์สินไม่มี QR (ยังไม่ผูกกับ Master) — ไม่เข้าตัวหาร/ตัวตั้ง และไม่ทำให้ใครถูกมองว่าตรวจแล้ว
+//  - noqr      = ทรัพย์สินไม่มีรหัส (ยังไม่ผูกกับ Master) — ไม่เข้าตัวหาร/ตัวตั้ง และไม่ทำให้ใครถูกมองว่าตรวจแล้ว
 function getProgress() {
   const types = new Map();
   for (const l of S.log) if (!types.has(l.k)) types.set(l.k, l.type);   // S.log เรียงใหม่สุดก่อน
@@ -1831,7 +1831,7 @@ function renderSumScreen() {
     ${kcard('ตรวจแล้ว · Serial ไม่ตรง', p.flagged, 'var(--red)', 'mismatch')}
     ${kcard('คงเหลือ (Pending)', unk?'—':p.pending, 'var(--amber)', 'pending')}
     ${kcard('นอก Master (Unmatched)', p.unmatched, 'var(--amber)', 'unmatched')}
-    ${kcard('ไม่มี QR (รายงาน)', p.noqr, 'var(--gray2)', 'noqr')}
+    ${kcard('ทรัพย์สินไม่มีรหัส', p.noqr, 'var(--gray2)', 'noqr')}
     ${kcard('สแกนทั้งหมด', p.scannedAll, 'var(--gray2)', 'scanned')}`;
 
   // รายการที่แสดงด้านล่าง ขึ้นกับ filter ที่เลือก
@@ -1850,7 +1850,7 @@ function renderSumScreen() {
         </div>
       </div>`).join('') || emptyRow('✓ ตรวจครบทุกรายการใน Master แล้ว');
   } else if (sumFilter === 'noqr') {
-    listTitle = 'รายงานทรัพย์สินไม่มี QR (ส่งให้ HQ ออกป้าย)';
+    listTitle = 'ทรัพย์สินไม่มีรหัส (ส่งให้ HQ ออกป้าย)';
     bodyHtml = noQRList.map(n=>`
       <div style="display:flex;align-items:center;gap:10px;padding:9px 14px;border-bottom:1px solid var(--border);">
         <div class="sd sd-u" style="flex-shrink:0;"></div>
@@ -1880,7 +1880,7 @@ function renderSumScreen() {
     <div style="background:var(--white);border:1.5px solid var(--border);border-radius:var(--r);padding:14px 16px;font-size:13px;color:var(--gray3);line-height:2;margin-bottom:10px;">
       <div>Branch: <strong style="color:var(--gray1);">${escH(S.branchName||S.branch)}</strong></div>
       <div>Auditor: <strong style="color:var(--gray1);">${escH(S.user)}</strong></div>
-      <div style="font-size:11px;line-height:1.5;margin-top:4px;">ความคืบหน้านับเฉพาะรายการใน Master · รายการนอก Master และรายงานไม่มี QR แยกนับ ไม่เพิ่มความคืบหน้า</div>
+      <div style="font-size:11px;line-height:1.5;margin-top:4px;">ความคืบหน้านับเฉพาะรายการใน Master · รายการนอก Master และทรัพย์สินไม่มีรหัสแยกนับ ไม่เพิ่มความคืบหน้า</div>
     </div>
     <div class="sec-t" style="margin-bottom:6px;">${listTitle}</div>
     <div style="background:var(--white);border:1.5px solid var(--border);border-radius:var(--r);overflow:hidden;">
@@ -2168,7 +2168,7 @@ async function openCloseModal() {
     '<span style="font-size:18px;">' + (remain===0?'✅':'⚠️') + '</span> ' +
     '<strong>' + (remain===0?'ตรวจครบทุกรายการ Master แล้ว':'ยังตรวจไม่ครบ') + '</strong><br>' +
     '✓ ตรวจแล้ว: <strong>' + p.done + '</strong> / ' + p.total + ' รายการ (Serial ไม่ตรง ' + p.flagged + ')<br>' +
-    '🏷 รายงานไม่มี QR: <strong>' + p.noqr + '</strong> รายการ<br>' +
+    '🏷 ทรัพย์สินไม่มีรหัส: <strong>' + p.noqr + '</strong> รายการ<br>' +
     '? นอก Master (Unmatched): <strong>' + p.unmatched + '</strong> รายการ' +
     (remain > 0
       ? '<br><span style="color:var(--amber);font-weight:600;">⚠️ ยังเหลือ ' + remain + ' รายการที่ยังไม่ได้ตรวจ</span>'
