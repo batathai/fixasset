@@ -380,24 +380,28 @@
   .hold-pick small{display:block;color:var(--ink-3);font-size:12px;margin-top:2px;}
   .emp-chip-none{font-size:12px;color:var(--ink-4);}
   /* ตารางพนักงาน: Grid แยกคอลัมน์ Notebook | CPU | Monitor | UPS — เซลล์กะทัดรัด: บรรทัด 1 = Serial + สถานะ, บรรทัด 2 = Asset Code */
-  .emp-table{min-width:0;table-layout:auto;width:max-content;max-width:100%;}
-  .emp-table th,.emp-table td{padding:3px 8px;font-size:12.5px;line-height:1.25;}
-  .emp-table th{padding:6px 8px;}
+  .emp-table{min-width:0;table-layout:fixed;width:100%;}
+  .emp-table th,.emp-table td{padding:7px 12px;font-size:13px;line-height:1.3;}
+  .emp-table th{padding:9px 12px;}
+  .emp-table th:nth-child(1),.emp-table td:nth-child(1){width:52px;padding-right:4px;color:var(--ink-4);}
+  .emp-table th:nth-child(2),.emp-table td:nth-child(2){width:15%;min-width:235px;}
+  .emp-table th:nth-child(3),.emp-table td:nth-child(3){width:84px;}
+  .emp-table th:last-child,.emp-table td:last-child{width:112px;}
   .emp-table th.eg{text-align:left;border-left:1px solid var(--line);}
-  .emp-table .row-action{padding:1px 9px;font-size:11.5px;line-height:1.4;}
-  .emp-table td.dv{vertical-align:middle;border-left:1px solid var(--line);min-width:128px;}
-  .dv-it{display:flex;flex-wrap:nowrap;align-items:center;column-gap:6px;line-height:1.3;white-space:nowrap;}
-  .dv-it + .dv-it{margin-top:2px;padding-top:2px;border-top:1px dashed var(--line);}
-  .dv-sn{font-family:var(--mono);font-size:12px;color:var(--ink);font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:104px;}
+  .emp-table .row-action{padding:2px 12px;font-size:12px;line-height:1.4;}
+  .emp-table td.dv{vertical-align:middle;border-left:1px solid var(--line);}
+  .dv-it{display:flex;flex-wrap:nowrap;align-items:center;column-gap:8px;line-height:1.3;white-space:nowrap;}
+  .dv-it + .dv-it{margin-top:4px;padding-top:4px;border-top:1px dashed var(--line);}
+  .dv-sn{font-family:var(--mono);font-size:12.5px;color:var(--ink);font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:150px;}
   .dv-sn.none{font-family:inherit;font-weight:400;color:var(--ink-4);}
   .dv-code{flex-basis:100%;font-family:var(--mono);font-size:10.5px;color:var(--ink-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:150px;}
-  .dv-st{font-size:10.5px;font-weight:600;line-height:14px;padding:0 6px;border-radius:7px;white-space:nowrap;cursor:default;}
+  .dv-st{font-size:11px;font-weight:600;line-height:16px;padding:0 8px;border-radius:8px;white-space:nowrap;cursor:default;margin-left:auto;}
   .dv-st.ok{color:var(--green-fg);background:var(--green-bg);}
   .dv-st.over{color:#5B21B6;background:#EDE9FE;}
   .dv-st.soon{color:#B45309;background:#FEF3C7;}
   .dv-st.no{color:var(--red-fg);background:var(--red-bg2);}
   .emp-table td.nm .emp-name-link{font-weight:600;}
-  .emp-table td.nm{max-width:210px;overflow:hidden;text-overflow:ellipsis;}
+  .emp-table td.nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
   .emp-table tr.emp-off td{opacity:.55;}
   .emp-table tr.emp-off td:last-child{opacity:1;}
   .emp-hold-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:10px;padding:10px 14px;background:var(--amber-bg);border:1px solid var(--line);border-radius:var(--r-md);font-size:14px;}
