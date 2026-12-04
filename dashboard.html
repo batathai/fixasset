@@ -342,9 +342,12 @@
   .emp-age-card .eac-num{grid-area:n;font-weight:700;font-size:30px;line-height:1;font-variant-numeric:tabular-nums;}
   .emp-age-card .eac-num small{font-size:13px;font-weight:600;color:var(--ink-2);margin-left:4px;}
   .emp-age-card .eac-dev{grid-area:d;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;}
-  .emp-age-card .eac-dv{display:flex;flex-direction:column;align-items:center;gap:1px;background:var(--page);border:1px solid var(--line);border-radius:var(--r-sm);padding:6px 4px;font-size:11.5px;color:var(--ink-2);}
+  .emp-age-card .eac-main{cursor:pointer;display:contents;}
+  .emp-age-card .eac-dv{cursor:pointer;font-family:inherit;color:inherit;display:flex;flex-direction:column;align-items:center;gap:1px;background:var(--page);border:1px solid var(--line);border-radius:var(--r-sm);padding:6px 4px;font-size:11.5px;color:var(--ink-2);}
   .emp-age-card .eac-dv b{font-size:18px;line-height:1.1;color:var(--ink);font-variant-numeric:tabular-nums;}
-  .emp-age-card .eac-dv.zero{opacity:.55;}
+  .emp-age-card .eac-dv.zero{opacity:.55;cursor:default;}
+  .emp-age-card .eac-dv:not(.zero):hover{border-color:var(--red-500);background:var(--surface);}
+  .emp-age-card .eac-dv.sel{border-color:var(--red-500);box-shadow:0 0 0 2px var(--red-500) inset;background:var(--surface);}
   .emp-age-card .eac-dv.tot{background:var(--surface);border-style:dashed;font-weight:600;}
   .emp-age-card .eac-hint{grid-area:h;font-size:11.5px;color:var(--ink-3);}
   .emp-age-card.sel{background:var(--page);box-shadow:0 0 0 1px currentColor inset;}
@@ -376,6 +379,26 @@
   .hold-pick:hover{border-color:var(--red-500);}
   .hold-pick small{display:block;color:var(--ink-3);font-size:12px;margin-top:2px;}
   .emp-chip-none{font-size:12px;color:var(--ink-4);}
+  /* ตารางพนักงาน: Grid แยกคอลัมน์ Notebook | CPU | Monitor | UPS — เซลล์กะทัดรัด: บรรทัด 1 = Serial + สถานะ, บรรทัด 2 = Asset Code */
+  .emp-table{min-width:0;table-layout:auto;}
+  .emp-table th,.emp-table td{padding:6px 10px;font-size:13px;}
+  .emp-table th.eg{text-align:left;border-left:1px solid var(--line);}
+  .emp-table .row-action{padding:3px 12px;font-size:12px;}
+  .emp-table td.dv{vertical-align:middle;border-left:1px solid var(--line);min-width:140px;}
+  .dv-it{display:flex;flex-wrap:nowrap;align-items:center;column-gap:6px;line-height:1.3;white-space:nowrap;}
+  .dv-it + .dv-it{margin-top:5px;padding-top:5px;border-top:1px dashed var(--line);}
+  .dv-sn{font-family:var(--mono);font-size:12px;color:var(--ink);font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:104px;}
+  .dv-sn.none{font-family:inherit;font-weight:400;color:var(--ink-4);}
+  .dv-code{flex-basis:100%;font-family:var(--mono);font-size:10.5px;color:var(--ink-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:150px;}
+  .dv-st{font-size:10.5px;font-weight:600;line-height:15px;padding:0 6px;border-radius:8px;white-space:nowrap;cursor:default;}
+  .dv-st.ok{color:var(--green-fg);background:var(--green-bg);}
+  .dv-st.over{color:#5B21B6;background:#EDE9FE;}
+  .dv-st.soon{color:#B45309;background:#FEF3C7;}
+  .dv-st.no{color:var(--red-fg);background:var(--red-bg2);}
+  .emp-table td.nm .emp-name-link{font-weight:600;}
+  .emp-table td.nm{max-width:210px;overflow:hidden;text-overflow:ellipsis;}
+  .emp-table tr.emp-off td{opacity:.55;}
+  .emp-table tr.emp-off td:last-child{opacity:1;}
   .emp-hold-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:10px;padding:10px 14px;background:var(--amber-bg);border:1px solid var(--line);border-radius:var(--r-md);font-size:14px;}
   .emp-hold-bar > span{flex:1 1 320px;}
   .emp-chip.no{color:var(--red-fg);background:var(--red-bg2);border-color:rgba(190,42,32,.30);}
@@ -1170,7 +1193,7 @@
             <input type="text" id="empSearch" placeholder="ค้นหา Employee ID / ชื่อ" oninput="renderEmployeeList()">
           </div>
           <select class="as-select" id="empDeptFilter" onchange="renderEmployeeList()"><option value="all">ทุกแผนก</option></select>
-          <select class="as-select" id="empAgeFilter" onchange="renderEmployeeList()" title="กรองตามอายุอุปกรณ์ที่ถือ (กฎ 5 ปี)">
+          <select class="as-select" id="empAgeFilter" onchange="empDevSel=null;renderEmployeeList()" title="กรองตามอายุอุปกรณ์ที่ถือ (กฎ 5 ปี)">
             <option value="all">อุปกรณ์ทุกอายุ</option>
             <option value="over">เกิน 5 ปีแล้ว</option>
             <option value="soon">ครบ 5 ปีในปีนี้</option>
@@ -1189,8 +1212,8 @@
         <p id="empResultCount" class="result-count" style="margin-top:10px;"></p>
         <p id="empHoldNote" class="result-count" style="margin:4px 0 10px;"></p>
         <div class="as-table-wrap">
-          <table class="as-table">
-            <thead><tr><th>#</th><th>Employee ID</th><th>ชื่อ</th><th>ตำแหน่ง</th><th>แผนก</th><th>สถานะ</th><th>Actions</th></tr></thead>
+          <table class="as-table emp-table">
+            <thead id="empHead"></thead>
             <tbody id="empRows"></tbody>
           </table>
         </div>
@@ -3382,6 +3405,7 @@ function buildEmpChipData(){
     var v = verifyHolding(h, idx);
     (out[empId] = out[empId] || []).push({
       type: h.device_type, ok: v.ok, age: v.age ? v.age.flag : '',
+      sn: String(h.serial_no || '').trim(), code: String(h.asset_code || '').trim(),
       tip: h.device_type + (h.model ? ' · ' + h.model : '') + ' — ' + v.why + '\nการถือครอง: ' + startNote(h)
     });
   });
@@ -3865,7 +3889,18 @@ function renderEmpDeptGrid(chipData, selectedDept){
 }
 
 // การ์ดอายุอุปกรณ์: 5+ (ครบ 5 ปีแล้ว) และ 5 (จะครบในปีนี้) — แสดงเฉพาะจำนวนรวม คลิกเพื่อกรองตารางให้เหลือเฉพาะพนักงานกลุ่มนั้น (คลิกซ้ำเพื่อยกเลิก)
+var empDevSel = null;     // {kind:'over'|'soon', type:'Notebook'|'CPU'|'UPS'|'Monitor'|'all'} — กดตัวเลขในการ์ดเพื่อดูเฉพาะอุปกรณ์ชนิดนั้น
+function setEmpDevTile(kind, type){
+  var same = empDevSel && empDevSel.kind === kind && empDevSel.type === type;
+  document.getElementById('empAgeFilter').value = kind;
+  document.getElementById('empDeptFilter').value = 'all';
+  document.getElementById('empSearch').value = '';
+  empDevSel = same ? null : { kind: kind, type: type };
+  if(same) document.getElementById('empAgeFilter').value = 'all';
+  renderEmployeeList();
+}
 function setEmpAgeCard(kind){
+  empDevSel = null;
   var sel = document.getElementById('empAgeFilter');
   var on = sel.value !== kind;
   sel.value = on ? kind : 'all';
@@ -3894,14 +3929,18 @@ function renderEmpAgeCards(chipData){
   var hasData = employeeHoldings.length > 0;
   function card(kind, badge, title, sub){
     var on = curF === kind;
-    return '<button type="button" class="emp-age-card ' + kind + (on ? ' sel' : '') + '" onclick="setEmpAgeCard(\'' + kind + '\')" aria-pressed="' + on + '" title="คลิกเพื่อกรองตารางเหลือเฉพาะกลุ่มนี้ (คลิกซ้ำเพื่อยกเลิก)">'
+    return '<div class="emp-age-card ' + kind + (on ? ' sel' : '') + '" role="group">'
+      + '<div class="eac-main" onclick="setEmpAgeCard(\'' + kind + '\')" title="คลิกเพื่อกรองตารางเหลือเฉพาะกลุ่มนี้ (คลิกซ้ำเพื่อยกเลิก)">'
       + '<b class="emp-age ' + kind + '">' + badge + '</b>'
       + '<span class="eac-txt"><span class="eh-title">' + title + '</span><span class="eh-sub">' + sub + '</span></span>'
-      + '<span class="eac-num">' + (hasData ? n[kind].toLocaleString() : '—') + '<small>คน</small></span>'
-      + '<span class="eac-dev" title="จำนวนอุปกรณ์แยกชนิด (นับรายชิ้นตามอายุของแต่ละชิ้น)">' + DEV_ORDER.map(function(t){
-          return '<span class="eac-dv' + (dev[kind][t] ? '' : ' zero') + '"><b>' + (hasData ? dev[kind][t].toLocaleString() : '—') + '</b>' + t + '</span>';
-        }).join('') + '<span class="eac-dv tot"><b>' + (hasData ? DEV_ORDER.reduce(function(s, t){ return s + dev[kind][t]; }, 0).toLocaleString() : '—') + '</b>รวม</span></span>'
-      + '<span class="eac-hint">' + (on ? '✓ กำลังกรอง · คลิกเพื่อยกเลิก' : 'คลิกเพื่อดูรายชื่อ') + '</span></button>';
+      + '<span class="eac-num">' + (hasData ? n[kind].toLocaleString() : '—') + '<small>คน</small></span></div>'
+      + '<span class="eac-dev">' + DEV_ORDER.map(function(t){ return tile(t, t); }).join('') + tile('all', 'รวม') + '</span>'
+      + '<span class="eac-hint">' + (empDevSel && empDevSel.kind === kind ? '✓ แสดงเฉพาะ ' + (empDevSel.type === 'all' ? 'อุปกรณ์ทั้งหมด' : empDevSel.type) + ' · คลิกตัวเลขเดิมเพื่อยกเลิก' : (on ? '✓ กำลังกรอง · คลิกหัวการ์ดเพื่อยกเลิก' : 'คลิกตัวเลขเพื่อดูเฉพาะอุปกรณ์ชนิดนั้น')) + '</span></div>';
+    function tile(t, label){
+      var cnt = t === 'all' ? DEV_ORDER.reduce(function(a, x){ return a + dev[kind][x]; }, 0) : dev[kind][t];
+      var sel = empDevSel && empDevSel.kind === kind && empDevSel.type === t;
+      return '<button type="button" class="eac-dv' + (t === 'all' ? ' tot' : '') + (cnt ? '' : ' zero') + (sel ? ' sel' : '') + '"' + (cnt ? ' onclick="setEmpDevTile(\'' + kind + '\',\'' + t + '\')"' : ' disabled') + ' aria-pressed="' + !!sel + '" title="' + (cnt ? 'คลิกเพื่อดูเฉพาะ ' + (t === 'all' ? 'อุปกรณ์ทั้งหมด' : t) + ' ที่' + (kind === 'over' ? 'เกิน' : 'ครบ') + ' 5 ปี' : 'ไม่มีรายการ') + '"><b>' + (hasData ? cnt.toLocaleString() : '—') + '</b>' + label + '</button>';
+    }
   }
   el.innerHTML = card('over', '5+', 'ถืออุปกรณ์เกิน 5 ปีแล้ว', 'ควรเปลี่ยน') + card('soon', '5', 'จะครบ 5 ปีในปีนี้', 'วางแผนเปลี่ยน');
 }
@@ -3920,7 +3959,11 @@ function renderHoldingsNote(chipData){
     + (u.length ? ' · <details style="display:inline;"><summary style="display:inline;cursor:pointer;color:var(--red-fg);">ชื่อในไฟล์ที่จับคู่พนักงานไม่ได้ ' + u.length + ' ชื่อ</summary><div style="margin-top:6px;">' + u.map(_hmEsc).join(', ') + '</div></details>' : '');
 }
 
+function devPick(c){      // อุปกรณ์ที่ตรงกับตัวเลขที่เลือกบนการ์ด (ชนิด + อายุ)
+  return !!empDevSel && c.age === empDevSel.kind && (empDevSel.type === 'all' || c.type === empDevSel.type);
+}
 function renderEmployeeList(){
+  if(empDevSel && document.getElementById('empAgeFilter').value !== empDevSel.kind) empDevSel = null;
   var term = (document.getElementById('empSearch').value || '').toLowerCase();
   var deptF = document.getElementById('empDeptFilter').value;
   var ageF = document.getElementById('empAgeFilter').value;
@@ -3932,30 +3975,54 @@ function renderEmployeeList(){
     var mDept = deptF === 'all' || empDeptCode(e) === deptF;
     var fl = empAgeFlag(chipData, e.employee_id);
     var mAge = ageF === 'all' || (e.is_active !== false && (ageF === 'flag' ? !!fl : fl === ageF));
+    if(mAge && empDevSel && ageF === empDevSel.kind){
+      mAge = (chipData.chips[e.employee_id] || []).some(function(c){ return devPick(c); });
+    }
     var mSearch = !term ||
       (e.employee_id || '').toLowerCase().indexOf(term) > -1 ||
       (e.full_name || '').toLowerCase().indexOf(term) > -1;
     return mDept && mSearch && mAge;
   });
   document.getElementById('empResultCount').textContent =
-    'พบ ' + filtered.length.toLocaleString() + ' คน จากทั้งหมด ' + employees.length.toLocaleString() + ' คน';
+    'พบ ' + filtered.length.toLocaleString() + ' คน จากทั้งหมด ' + employees.length.toLocaleString() + ' คน'
+    + (empDevSel ? ' · แสดงเฉพาะ ' + (empDevSel.type === 'all' ? 'อุปกรณ์ทั้งหมด' : empDevSel.type) + ' ที่' + (empDevSel.kind === 'over' ? 'เกิน' : 'ครบ') + ' 5 ปี' : '');
   var tbody = document.getElementById('empRows');
+  var types = HOLDING_TYPES.slice();
+  document.getElementById('empHead').innerHTML =
+    '<tr><th>#</th><th>ชื่อ</th><th>แผนก</th>'
+    + types.map(function(t){ return '<th class="eg">' + _hmEsc(t) + '</th>'; }).join('')
+    + '<th>Actions</th></tr>';
+  var ncols = 4 + types.length;
   if(!filtered.length){
-    tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;color:var(--ink-3);padding:30px;">ไม่พบพนักงานที่ตรงกับตัวกรอง (หรือยังไม่เคย import ไฟล์)</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="' + ncols + '" style="text-align:center;color:var(--ink-3);padding:30px;">ไม่พบพนักงานที่ตรงกับตัวกรอง (หรือยังไม่เคย import ไฟล์)</td></tr>';
     return;
   }
   tbody.innerHTML = filtered.map(function(e, i){
     var isActive = e.is_active !== false;
     var safeId = String(e.employee_id).replace(/'/g, "\\'");
-    return '<tr>'
+    var mine = chipData.chips[e.employee_id] || [];
+    if(empDevSel) mine = mine.filter(devPick);      // เลือกตัวเลขบนการ์ด = โชว์เฉพาะอุปกรณ์ที่ตรงกัน
+    return '<tr' + (isActive ? '' : ' class="emp-off"') + '>'
       + '<td>' + (i + 1) + '</td>'
-      + '<td>' + e.employee_id + '</td>'
-      + '<td><div class="emp-name-cell"><span><button class="emp-name-link" onclick="openEmpDrawer(\'' + safeId + '\')" title="ดูอุปกรณ์ที่ถือและประวัติ">' + _hmEsc(e.full_name) + '</button></span>' + empChipsHtml(e, chipData) + '</div></td>'
-      + '<td>' + (e.position || '—') + '</td>'
+      + '<td class="nm"><button class="emp-name-link" onclick="openEmpDrawer(\'' + safeId + '\')" title="' + _hmEsc(e.employee_id + (e.position ? ' · ' + e.position : '')) + ' — คลิกเพื่อดูอุปกรณ์ที่ถือและประวัติ">' + _hmEsc(e.full_name) + '</button>' + (isActive ? '' : ' <span class="status-pill missing"><span class="sp-dot"></span>ปิดใช้งาน</span>') + '</td>'
       + '<td>' + (empDeptCode(e) || '—') + '</td>'
-      + '<td>' + (isActive ? '<span class="status-pill verified"><span class="sp-dot"></span>Active</span>' : '<span class="status-pill missing"><span class="sp-dot"></span>ปิดใช้งาน</span>') + '</td>'
+      + types.map(function(t){
+          return '<td class="dv">' + empDevCell(mine.filter(function(c){ return c.type === t; })) + '</td>';
+        }).join('')
       + '<td><button class="row-action" onclick="toggleEmployeeActive(\'' + safeId + '\', ' + isActive + ')">' + (isActive ? 'ปิดใช้งาน' : 'เปิดใช้งาน') + '</button></td>'
     + '</tr>';
+  }).join('');
+}
+// เซลล์อุปกรณ์ 1 ชนิดของพนักงาน 1 คน: จุดสีสถานะ + Serial ติดกัน, หลายเครื่องซ้อนเป็นบรรทัด, ไม่มี = เว้นว่าง
+function empDevCell(list){
+  return list.map(function(c){
+    var cl = c.ok ? (c.age === 'over' ? 'over' : c.age === 'soon' ? 'soon' : 'ok') : 'no';
+    var txt = !c.ok ? 'ไม่พบ Asset' : c.age === 'over' ? 'เกิน 5 ปี' : c.age === 'soon' ? 'ครบ 5 ปี' : 'ปกติ';
+    var sn = c.sn || '', code = c.code || '';
+    return '<div class="dv-it">'
+      + (sn ? '<span class="dv-sn" title="Serial No.: ' + _hmEsc(sn) + (code ? '\nAsset Code: ' + _hmEsc(code) : '') + '">' + _hmEsc(sn) + '</span>' : '<span class="dv-sn none" title="' + (code ? 'Asset Code: ' + _hmEsc(code) : 'ไม่มี Serial และไม่มี Asset Code') + '">' + (code ? _hmEsc(code) : 'ไม่มี Serial') + '</span>')
+      + '<span class="dv-st ' + cl + '" title="' + _hmEsc(c.tip) + '">' + txt + '</span>'
+      + '</div>';
   }).join('');
 }
 
