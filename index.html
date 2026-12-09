@@ -1382,6 +1382,7 @@ function rMatch(k,a){ return `
     </div>
     <div class="fg"><div class="fl">Remark (optional)</div><input class="fi" id="rm-${k}" placeholder="e.g. damaged label, moved location..."/></div>
     <button class="btn-save" onclick="saveRemark('${k}','${a.name.replace(/'/g,"\\'")}')">SAVE & NEXT</button>
+    <button type="button" class="btn-g" style="width:100%;margin-top:8px;" onclick="cancelScan('${k}',true)">↩ สแกนผิด — ยกเลิกรายการนี้</button>
   </div>
 </div>`; }
 
@@ -1439,6 +1440,7 @@ function rSerialMissing(k,a){ return `
     </div>
     <div class="fg"><div class="fl">Remark (optional)</div><input class="fi" id="rm-${k}" placeholder="Any notes..."/></div>
     <button class="btn-save" onclick="doSerialNew('${k}','${a.name.replace(/'/g,"\\'")}')">SAVE SERIAL</button>
+    <button type="button" class="btn-g" style="width:100%;margin-top:8px;" onclick="cancelScan('${k}',false)">✕ ยกเลิก — สแกนผิดป้าย (ไม่บันทึก)</button>
   </div>
 </div>`; }
 
@@ -2529,10 +2531,12 @@ async function saveEdit() {
   if (document.getElementById('slog')?.classList.contains('active')) showLog();
   if (document.getElementById('ssum')?.classList.contains('active')) renderSumScreen();
 }
-async function deleteEntry(idx) {
-  if (!confirm('ลบรายการนี้ออกจาก log?')) return;
+async function deleteEntry(idx, skipConfirm) {
+  if (!skipConfirm && !confirm('ลบรายการนี้ออกจาก log?')) return false;
   const item = S.log[idx];
-  if (!item) return;
+  if (!item) return false;
+  // กันรายการที่ยังรอส่งขึ้น server (scanQueue) ถูกส่งตามหลังการลบแล้วโผล่กลับมา (ข้ามตัวที่กำลังส่งอยู่)
+  scanQueue = scanQueue.filter((q, i) => q.qrKey !== item.k || (isSyncing && i === 0));
 
   // FIX: เดิมลบแค่ S.log/S.scanned ในเครื่อง (localStorage) ไม่เคยยิงไปลบที่ backend จริง
   // พอ syncProgressFromDB() ดึงข้อมูลจาก server มาอีกรอบ รายการที่ "ลบ" ไปก็โผล่กลับมาเหมือนเดิม
@@ -2548,17 +2552,17 @@ async function deleteEntry(idx) {
         const errInfo = data.detail && typeof data.detail === 'object' ? data.detail : null;
         if (res.status === 400 && errInfo?.error === 'session_closed') {
           toast('⚠️ Session ปิดงานแล้ว ลบจากหน้าแอพไม่ได้ — แจ้ง HQ ให้ลบให้');
-          return; // ห้ามลบออกจากหน้าจอ เพราะยังมีอยู่จริงบน server
+          return false; // ห้ามลบออกจากหน้าจอ เพราะยังมีอยู่จริงบน server
         }
         if (res.status !== 404) {
           // 404 = ไม่พบบน server อยู่แล้ว (เช่นยังไม่ sync ทัน) ปล่อยให้ลบออกจากเครื่องต่อได้ตามปกติ
           toast('ลบไม่สำเร็จ: เชื่อมต่อ server ไม่ได้ ลองใหม่อีกครั้ง');
-          return;
+          return false;
         }
       }
     } catch (e) {
       toast('⚠️ ลบไม่สำเร็จ (ขาดการเชื่อมต่อ) — ลองใหม่เมื่อเน็ตกลับมา');
-      return;
+      return false;
     }
   }
 
@@ -2568,6 +2572,21 @@ async function deleteEntry(idx) {
   toast('ลบแล้ว');
   if (document.getElementById('slog')?.classList.contains('active')) showLog();
   if (document.getElementById('ssum')?.classList.contains('active')) renderSumScreen();
+  return true;
+}
+
+// สแกนผิดป้าย/ไม่ได้ตั้งใจสแกน: ล้างการ์ดผลสแกนแล้วกลับสู่หน้าพร้อมสแกนใหม่
+//  committed=false → ยังไม่ได้บันทึกอะไร (เช่นการ์ดกรอก Serial) แค่ปิดการ์ด
+//  committed=true  → รายการถูกบันทึกแล้วตอนสแกน → ลบออกจาก log/server แล้วปิดการ์ด
+async function cancelScan(k, committed) {
+  if (committed) {
+    const idx = S.log.findIndex(x => x.k === k);
+    if (idx >= 0) { const ok = await deleteEntry(idx, true); if (!ok) return; }
+  } else {
+    toast('ยกเลิกแล้ว — พร้อมสแกนใหม่');
+  }
+  hideR();
+  focusScanner();
 }
 
 // ── TOAST ────────────────────────────────────────────────────
@@ -2582,7 +2601,7 @@ function toast(m) {
 /* ── AUTO-UPDATE: เช็กเวอร์ชันหน้าเว็บ (กันเครื่องหน้างานค้างหน้าเก่าในแคช) ──
    ทุกครั้งที่ deploy ต้องแก้ APP_VERSION ในไฟล์ .html ทั้ง 3 ไฟล์ และ version.json ให้เป็นเลขเดียวกัน */
 (function () {
-  var APP_VERSION = '2026-12-09.1';
+  var APP_VERSION = '2026-12-09.2';
   var busy = false;
   function atLogin() { return !!document.getElementById('sl') && document.getElementById('sl').classList.contains('active'); }
   function go(v) {
