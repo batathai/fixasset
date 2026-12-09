@@ -5,6 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Store Scan">
+<meta name="theme-color" content="#D5001C">
+<link rel="manifest" href="manifest-store.json">
+<link rel="icon" type="image/png" href="assets/icons/favicon-store.png">
+<link rel="apple-touch-icon" href="assets/icons/apple-touch-icon-store.png">
 <title>Bata Asset Audit</title>
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Sarabun:wght@400;500;600;700&display=swap');
@@ -2601,7 +2606,7 @@ function toast(m) {
 /* ── AUTO-UPDATE: เช็กเวอร์ชันหน้าเว็บ (กันเครื่องหน้างานค้างหน้าเก่าในแคช) ──
    ทุกครั้งที่ deploy ต้องแก้ APP_VERSION ในไฟล์ .html ทั้ง 3 ไฟล์ และ version.json ให้เป็นเลขเดียวกัน */
 (function () {
-  var APP_VERSION = '2026-12-09.2';
+  var APP_VERSION = '2026-12-09.3';
   var busy = false;
   function atLogin() { return !!document.getElementById('sl') && document.getElementById('sl').classList.contains('active'); }
   function go(v) {
