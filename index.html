@@ -137,6 +137,14 @@ body{font-family:var(--sans);background:var(--bg);color:var(--gray1);min-height:
 .sec-t{font-size:11px;font-weight:700;color:var(--gray4);letter-spacing:1.5px;text-transform:uppercase;padding:0 2px;}
 .slist{display:flex;flex-direction:column;gap:6px;}
 .si{display:flex;align-items:center;gap:10px;padding:10px 14px;background:var(--white);border:1.5px solid var(--border);border-radius:var(--rs);}
+/* Scan Log: ปัดรายการไปทางซ้ายเพื่อเปิดปุ่ม "ลบรายการนี้" */
+.sw{position:relative;overflow:hidden;border-radius:var(--rs);}
+.sw-del{position:absolute;top:0;right:0;bottom:0;width:112px;display:flex;visibility:hidden;}
+.sw.show .sw-del{visibility:visible;}
+.sw-del button{flex:1;border:none;background:var(--red);color:#fff;font-family:var(--sans);font-size:13px;font-weight:700;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;padding:0 6px;line-height:1.2;}
+.sw-del button:active{background:var(--red-d);}
+.sw-fg{position:relative;z-index:1;touch-action:pan-y;transition:transform .2s ease;}
+.sw.drag .sw-fg{transition:none;}
 .sd{width:8px;height:8px;border-radius:50%;flex-shrink:0;}
 .sd-m{background:var(--green);}
 .sd-u{background:var(--amber);}
@@ -1791,7 +1799,8 @@ function renderLogList() {
   });
   document.getElementById('log-cnt').textContent = rows.length === S.log.length ? S.log.length+' items' : rows.length+' / '+S.log.length+' items';
   document.getElementById('log-list').innerHTML = rows.length ? rows.map(([s,i]) => `
-      <div class="si" style="padding:12px 14px;flex-wrap:wrap;gap:6px;align-items:flex-start;">
+      <div class="sw"><div class="sw-del"><button type="button" onclick="deleteEntry(${i})" aria-label="ลบรายการนี้"><span style="font-size:16px;">🗑</span>ลบรายการนี้</button></div>
+      <div class="si sw-fg" style="padding:12px 14px;flex-wrap:wrap;gap:6px;align-items:flex-start;">
         <div class="sd ${s.type==='matched'?'sd-m':s.type==='unmatched'?'sd-u':'sd-x'}" style="margin-top:4px;"></div>
         <div style="flex:1;min-width:0;">
           <div style="font-size:12px;font-family:var(--mono);color:var(--gray3);">${escH(s.k)}</div>
@@ -1803,10 +1812,65 @@ function renderLogList() {
           <div style="font-size:11px;color:var(--gray4);font-family:var(--mono);">${escH(s.t)}</div>
           <button onclick="openEditModal(${i})" style="background:var(--offwhite);border:1px solid var(--border);border-radius:6px;padding:3px 8px;font-size:11px;color:var(--gray2);cursor:pointer;">✏ แก้ไข</button>
         </div>
-      </div>`).join('')
+      </div></div>`).join('')
     : '<div style="text-align:center;padding:40px;color:var(--gray4);font-size:13px;">'+(S.log.length?'ไม่พบรายการที่ตรงกับตัวกรอง':'No scans yet')+'</div>';
 }
+// ── SWIPE-TO-DELETE (Scan Log) ──
+// ปัดแถวไปทางซ้าย → เผยปุ่ม "ลบรายการนี้" (เรียก deleteEntry เดิม ซึ่งมี confirm + ลบที่ backend)
+(function initLogSwipe() {
+  const OPEN = 112, SNAP = 48;
+  let st = null, openRow = null, moved = false;
+  const fgOf = row => row.querySelector('.sw-fg');
+  const setX = (row, x) => {
+    fgOf(row).style.transform = x ? 'translateX(' + x + 'px)' : '';
+    clearTimeout(row._hide);
+    if (x) row.classList.add('show'); else row._hide = setTimeout(() => row.classList.remove('show'), 220);  // ซ่อนปุ่มหลังแถวเลื่อนกลับ
+  };
+  function closeRow(row) { if (!row) return; row.classList.remove('drag'); setX(row, 0); if (openRow === row) openRow = null; }
+  function bind() {
+    const list = document.getElementById('log-list');
+    if (!list || list._swipe) return;
+    list._swipe = true;
+    list.addEventListener('pointerdown', e => {
+      const row = e.target.closest('.sw');
+      if (!row || e.target.closest('.sw-del')) return;
+      if (openRow && openRow !== row) closeRow(openRow);
+      st = { row, x: e.clientX, y: e.clientY, base: row === openRow ? -OPEN : 0, dir: null, cur: row === openRow ? -OPEN : 0 };
+      moved = false;
+    });
+    list.addEventListener('pointermove', e => {
+      if (!st) return;
+      const dx = e.clientX - st.x, dy = e.clientY - st.y;
+      if (!st.dir) {
+        if (Math.abs(dx) < 6 && Math.abs(dy) < 6) return;
+        st.dir = Math.abs(dx) > Math.abs(dy) ? 'h' : 'v';
+        if (st.dir === 'h') st.row.classList.add('drag');
+      }
+      if (st.dir !== 'h') return;
+      moved = true;
+      st.cur = Math.max(-OPEN, Math.min(0, st.base + dx));
+      setX(st.row, st.cur);
+    });
+    const end = () => {
+      if (!st) return;
+      const { row, dir, cur } = st; st = null;
+      if (dir !== 'h') return;
+      row.classList.remove('drag');
+      if (cur < -SNAP) { setX(row, -OPEN); openRow = row; } else { setX(row, 0); if (openRow === row) openRow = null; }
+    };
+    list.addEventListener('pointerup', end);
+    list.addEventListener('pointercancel', end);
+    // กันการกดปุ่ม "แก้ไข" โดยไม่ตั้งใจหลังปัด และแตะแถวที่เปิดอยู่ = ปิดแถว
+    list.addEventListener('click', e => {
+      if (moved) { e.stopPropagation(); e.preventDefault(); moved = false; return; }
+      const row = e.target.closest('.sw');
+      if (row && row === openRow && !e.target.closest('.sw-del')) { e.stopPropagation(); e.preventDefault(); closeRow(row); }
+    }, true);
+  }
+  window.bindLogSwipe = () => { openRow = null; bind(); };
+})();
 function showLog() {
+  if (window.bindLogSwipe) bindLogSwipe();
   document.querySelectorAll('.lf-chip').forEach(c => c.classList.toggle('act', c.dataset.f === logFilter));
   const q = document.getElementById('log-q'); if (q && q.value !== logQuery) q.value = logQuery;
   renderLogList();
