@@ -499,9 +499,9 @@ body.in-app .screen{min-height:calc(100vh - 54px);}
       <div class="sc-input-row">
         <div class="sc-input-wrap">
           <svg class="sc-bar-ico" width="20" height="20" viewBox="0 0 24 24" fill="none"><rect x="2" y="4" width="2" height="16" fill="currentColor"/><rect x="5" y="4" width="1" height="16" fill="currentColor"/><rect x="7" y="4" width="3" height="16" fill="currentColor"/><rect x="11" y="4" width="1" height="16" fill="currentColor"/><rect x="13" y="4" width="2" height="16" fill="currentColor"/><rect x="16" y="4" width="1" height="16" fill="currentColor"/><rect x="18" y="4" width="3" height="16" fill="currentColor"/></svg>
-          <input id="mc" class="sc-input" placeholder="สแกน Barcode / QR หรือพิมพ์รหัส" inputmode="none"
+          <input id="mc" class="sc-input" placeholder="สแกน Barcode / QR หรือพิมพ์รหัส"
             autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false"/>
-          <button type="button" class="sc-kb" id="kb-toggle" onclick="toggleKeyboard()" aria-label="เปิด/ปิดแป้นพิมพ์" aria-pressed="false" title="เปิด/ปิดแป้นพิมพ์ (พิมพ์รหัสเอง)"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="2.5" y="6" width="19" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></svg></button>
+          <button type="button" class="sc-kb" id="kb-toggle" onclick="toggleKeyboard()" aria-label="เปิด/ปิดแป้นพิมพ์" aria-pressed="false" title="ซ่อนแป้นพิมพ์บนจอ (ถ้าเครื่องสแกนไม่เข้า ให้ปิดโหมดนี้)"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="2.5" y="6" width="19" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></svg></button>
         </div>
       </div>
       <button class="sc-search" onclick="handleManual()"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>ค้นหา (Search)</button>
@@ -1061,20 +1061,21 @@ window.addEventListener('load', async () => {
 
 // ── UROVO SCANNER ────────────────────────────────────────────
 // CHANGE (2026-12-02): ช่อง #mc ถูก focus ตลอด (เครื่องสแกน HID ต้องมี focus) ทำให้แป้นพิมพ์บนจอเด้งตลอด
-// ตั้ง inputmode="none" เป็นค่าเริ่มต้น → แป้นพิมพ์ไม่เด้ง แต่เครื่องสแกน HID ยังพิมพ์ลงช่องได้ปกติ
-// ปุ่มแป้นพิมพ์ข้างช่อง (#kb-toggle) เปิด inputmode="text" เมื่อต้องพิมพ์รหัสเอง และกลับเป็น none หลังสแกน/ค้นหา
-function setKeyboard(on) {
+// ปุ่มแป้นพิมพ์ข้างช่อง (#kb-toggle) = โหมด "ซ่อนแป้นพิมพ์" (ปิดไว้เป็นค่าเริ่มต้น); เปิดแล้วแป้นพิมพ์บนจอไม่เด้ง แต่เครื่องสแกนบางรุ่นอาจสแกนไม่เข้า
+function setKeyboard(hide) {
+  // hide=true → ซ่อนแป้นพิมพ์บนจอ (inputmode="none"); false → พฤติกรรมปกติ (ค่าเริ่มต้น เครื่องสแกน HID ทำงานได้แน่นอน)
+  // CHANGE (2026-12-09): ค่าเริ่มต้นกลับเป็นปกติ เพราะ inputmode="none" ทำให้เครื่องสแกนบางเครื่องใส่ค่าลงช่องไม่ได้
   const mc = document.getElementById('mc');
   const btn = document.getElementById('kb-toggle');
   if (!mc) return;
-  mc.setAttribute('inputmode', on ? 'text' : 'none');
-  if (btn) { btn.classList.toggle('on', on); btn.setAttribute('aria-pressed', on ? 'true' : 'false'); }
-  // blur → focus เพื่อให้ browser อ่านค่า inputmode ใหม่ (เปิด/ปิดแป้นพิมพ์ทันที)
+  if (hide) mc.setAttribute('inputmode', 'none'); else mc.removeAttribute('inputmode');
+  if (btn) { btn.classList.toggle('on', hide); btn.setAttribute('aria-pressed', hide ? 'true' : 'false'); }
+  try { localStorage.setItem('hideKb', hide ? '1' : '0'); } catch (e) {}
   mc.blur(); mc.focus(); updateFocusStatus(true);
 }
 function toggleKeyboard() {
   const mc = document.getElementById('mc');
-  setKeyboard(mc?.getAttribute('inputmode') === 'none');
+  setKeyboard(mc?.getAttribute('inputmode') !== 'none');
 }
 function focusScanner() {
   const mc = document.getElementById('mc');
@@ -1093,6 +1094,7 @@ function initUrovoScanner() {
   const mc = document.getElementById('mc');
   if (!mc) return;
   mc.focus(); updateFocusStatus(true);
+  try { if (localStorage.getItem('hideKb') === '1') setKeyboard(true); } catch (e) {}
 
   let scanTimer = null;
   const DONE = 300;
@@ -1105,7 +1107,6 @@ function initUrovoScanner() {
       if (val && !S.cd) {
         mc.value = '';
         S.cd = true; setTimeout(() => S.cd = false, 2500);
-        if (mc.getAttribute('inputmode') === 'text') setKeyboard(false);  // ปิดแป้นพิมพ์หลังกด Enter
         scan(val.toUpperCase());
       }
       return;
@@ -1341,7 +1342,6 @@ async function handleManual() {
   const v = document.getElementById('mc').value.trim().toUpperCase();
   if (!v) return;
   document.getElementById('mc').value = '';
-  if (document.getElementById('mc').getAttribute('inputmode') === 'text') setKeyboard(false);  // ปิดแป้นพิมพ์หลังค้นหา
   await scan(v);
 }
 // (เดิมมี document.addEventListener('keypress', ...) คอยดัก Enter ซ้ำกับ
