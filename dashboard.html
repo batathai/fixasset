@@ -992,6 +992,7 @@
           </div>
           <div class="progress-track"><div class="progress-fill" id="sumBar" style="width:71%;"></div></div>
           <div class="progress-caption"><span id="sumCaption">71% complete</span><span id="sumRemainCaption">355 assets remaining</span></div>
+          <div id="storeExtrasStrip" style="display:none;margin-top:14px;gap:10px;flex-wrap:wrap;"></div>
         </div>
 
         <div class="toolbar">
@@ -2558,6 +2559,8 @@ function renderSummary(){
   document.getElementById('sumCaption').textContent = pct + '% complete';
   document.getElementById('sumRemainCaption').textContent = remaining.toLocaleString() + ' assets remaining';
   document.getElementById('sumCycle').textContent = cycleLabelFor(s.name);
+  renderStoreExtrasStrip();
+  loadUnmatched().then(renderStoreExtrasStrip);   // โหลดล่าสุดทุกครั้งที่เปิดสาขา (รายการ "ไม่มี QR" ที่เพิ่งส่งมาจะได้ขึ้นทันที)
   renderDeptFilterChips();
   renderHomeDashboard();
 }
@@ -4542,6 +4545,35 @@ function populateUnmatchedDeptFilter(){
 }
 // เรียกจากการ์ด Summary ของ Overview (ปุ่ม "ดูรายการที่ไม่พบใน Master ในแผนกนี้") เพื่อกระโดดมาที่
 // หน้านี้พร้อม filter แผนกเดิมไว้ให้เลย ไม่ต้องมาเลือกใหม่เอง
+// แถบใต้ความคืบหน้าของสาขา Store: จำนวนรายการ "ไม่มี QR" และ "เพิ่มนอก Master" ของสาขานี้ (ที่ยังไม่ถูก reject)
+function storeUnmatchedOf(code){
+  return unmatchedItems.filter(function(i){ return i.branch_id === code && i.status !== 'rejected' && !i.exists_in_master; });
+}
+function renderStoreExtrasStrip(){
+  var el = document.getElementById('storeExtrasStrip');
+  if(!el) return;
+  var list = (OFFICE_VIEW_CODES.indexOf(currentStore) === -1) ? storeUnmatchedOf(currentStore) : [];
+  var noqr = list.filter(function(i){ return String(i.scanned_qr || '').indexOf('NOQR-') === 0; }).length;
+  var extra = list.length - noqr;
+  if(!list.length){ el.style.display = 'none'; el.innerHTML = ''; return; }
+  function chip(label, n, term, color){
+    if(!n) return '';
+    return '<button onclick="goToUnmatchedForStore(\'' + term + '\')" style="border:1px solid ' + color + ';background:#fff;color:' + color + ';border-radius:999px;padding:6px 14px;font-weight:600;font-size:12.5px;cursor:pointer;">' + label + ' ' + n + ' รายการ →</button>';
+  }
+  el.style.display = 'flex';
+  el.innerHTML = chip('🏷 ไม่มี QR Code', noqr, 'NOQR-', '#B26A00') + chip('➕ เพิ่มนอก Master', extra, '', '#0F6AA8');
+}
+function goToUnmatchedForStore(term){
+  var code = currentStore;
+  var sample = storeUnmatchedOf(code)[0];
+  showPage('unmatched');
+  populateUnmatchedBranchFilter();
+  var sel = document.getElementById('umBranchFilter');
+  var nm = sample ? (sample.branch_name || sample.branch_id) : 'all';
+  sel.value = Array.prototype.some.call(sel.options, function(o){ return o.value === nm; }) ? nm : 'all';
+  document.getElementById('umSearch').value = term || '';
+  renderUnmatchedList();
+}
 function goToUnmatchedForDept(dept){
   showPage('unmatched');
   populateUnmatchedDeptFilter();
@@ -4972,7 +5004,7 @@ function toggleSidebar(force){
 /* ── AUTO-UPDATE: เช็กเวอร์ชันหน้าเว็บ (กันเครื่องหน้างานค้างหน้าเก่าในแคช) ──
    ทุกครั้งที่ deploy ต้องแก้ APP_VERSION ในไฟล์ .html ทั้ง 3 ไฟล์ และ version.json ให้เป็นเลขเดียวกัน */
 (function () {
-  var APP_VERSION = '2026-12-10.10';
+  var APP_VERSION = '2026-12-10.11';
   var busy = false;
   function atLogin() { return (function(){var o=document.getElementById('loginOverlay');return !!o && getComputedStyle(o).display!=='none';})(); }
   function go(v) {

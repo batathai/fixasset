@@ -2172,10 +2172,31 @@ async function syncProgressFromDB() {
     }));
     dbLog.forEach(dl => { if(!S.log.find(l=>l.k===dl.k)) S.log.push(dl); });
     SYNC.ok = true; SYNC.at = Date.now(); MASTER.auth = false;
+    await syncNoQRFromDB();
     const el=document.getElementById('cl-sync-status');
     if(el) el.textContent='synced '+hhmm(SYNC.at);
     updateChecklist(); renderList();
   } catch(e){ SYNC.ok = false; renderMasterState(); }
+}
+
+// ดึงรายการ "ทรัพย์สินไม่มีรหัส (NOQR-)" ที่เคยส่งถึง HQ แล้ว (สาขา+วันเดียวกัน) กลับมาแสดงในหน้าสแกน
+// — เดิมเก็บแค่ในเครื่อง ทำให้ login ใหม่/ปิดงานแล้วเปิดใหม่/เปลี่ยนเครื่อง ตัวเลข "ไม่มี QR" กลับเป็น 0
+async function syncNoQRFromDB() {
+  if (!S.sid || !S.token) return;
+  try {
+    const res = await fetch(API+'/sessions/'+S.sid+'/unmatched', {headers:{'Authorization':'Bearer '+S.token}});
+    if (!res.ok) return;
+    const data = await res.json();
+    const server = (data.items||[]).filter(u => String(u.scanned_qr||'').startsWith('NOQR-')).map(u => {
+      const rm = String(u.remark||''), i = rm.indexOf('ตำแหน่ง:');
+      return { id:u.id, name_guess:u.name_guess||'', serial_no:u.serial_no||'', location_note:(i>=0 ? rm.slice(i+8).trim() : ''),
+               branch_id:S.branch, status:'need_label', qr_key:u.scanned_qr, photo_url:u.photo_url||null };
+    });
+    const keys = new Set(server.map(x => x.qr_key));
+    // เก็บรายการในเครื่องที่ยังไม่ขึ้นเซิร์ฟเวอร์ (ยังอยู่ในคิวส่งซ้ำ) ไว้ด้วย
+    noQRList = server.concat(noQRList.filter(x => !keys.has(x.qr_key)));
+    updateChecklist(); saveSession();
+  } catch(e) { /* ไม่ fatal — ใช้ข้อมูลในเครื่องต่อ */ }
 }
 
 // ── AUTO REFRESH ──────────────────────────────────────────────
@@ -2714,7 +2735,7 @@ function toast(m) {
 /* ── AUTO-UPDATE: เช็กเวอร์ชันหน้าเว็บ (กันเครื่องหน้างานค้างหน้าเก่าในแคช) ──
    ทุกครั้งที่ deploy ต้องแก้ APP_VERSION ในไฟล์ .html ทั้ง 3 ไฟล์ และ version.json ให้เป็นเลขเดียวกัน */
 (function () {
-  var APP_VERSION = '2026-12-10.10';
+  var APP_VERSION = '2026-12-10.11';
   var busy = false;
   function atLogin() { return !!document.getElementById('sl') && document.getElementById('sl').classList.contains('active'); }
   function go(v) {

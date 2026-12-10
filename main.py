@@ -947,6 +947,26 @@ def get_scans(session_id: int, db=Depends(get_db), user=Depends(get_current_user
     """, (session_id,))
     return {"scans": [dict(r) for r in cur.fetchall()]}
 
+@app.get("/sessions/{session_id}/unmatched")
+def get_session_unmatched(session_id: int, db=Depends(get_db), user=Depends(get_current_user)):
+    """รายการ unmatched (ไม่พบใน Master / ไม่มี QR 'NOQR-…') ของสาขา+วันตรวจเดียวกับ session นี้
+    (รวมทุก session ของสาขานั้นในวันเดียวกัน — เพราะ login หลังปิดงานจะสร้าง session ใหม่ แต่รายการเดิมต้องไม่หาย)
+    ไม่รวมที่ HQ reject แล้ว และไม่รวมที่จริงๆ มีใน Master"""
+    cur = db.cursor()
+    cur.execute("SELECT branch_id, audit_date FROM audit_sessions WHERE id = %s", (session_id,))
+    s = cur.fetchone()
+    if not s:
+        raise HTTPException(status_code=404, detail="Session not found")
+    cur.execute("""
+        SELECT ua.id, ua.scanned_qr, ua.name_guess, ua.serial_no, ua.remark, ua.photo_url, ua.status, ua.scanned_at
+        FROM unmatched_assets ua
+        JOIN audit_sessions s2 ON s2.id = ua.session_id
+        WHERE s2.branch_id = %s AND s2.audit_date = %s AND ua.status != 'rejected'
+          AND NOT EXISTS (SELECT 1 FROM assets am WHERE am.qr_key = ua.scanned_qr AND COALESCE(am.is_active, true) = true)
+        ORDER BY ua.scanned_at DESC
+    """, (s["branch_id"], s["audit_date"]))
+    return {"items": [dict(r) for r in cur.fetchall()]}
+
 # ════════════════════════════════════════════════════════════════
 # UNMATCHED ASSETS
 # unmatched_assets columns: id, session_id, scanned_qr, serial_no,
@@ -1376,7 +1396,7 @@ def hq_get_unmatched(db=Depends(get_db), user=Depends(get_current_user)):
         SELECT ua.id, ua.scanned_qr, ua.name_guess, ua.serial_no, ua.photo_url, ua.remark,
                ua.scanned_at, ua.status, ua.hq_note, ua.matched_asset_code, ua.department_guess,
                ua.assigned_employee_id, ua.assigned_employee_name,
-               u.email AS auditor, b.id AS branch_id, b.name AS branch_name,
+               u.email AS auditor, COALESCE(b.id, s.branch_id, ua.branch_id) AS branch_id, b.name AS branch_name,
                (am.id IS NOT NULL) AS exists_in_master,
                am.name AS master_name,
                (am.id IS NOT NULL AND EXISTS (
