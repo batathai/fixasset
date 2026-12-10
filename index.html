@@ -1335,6 +1335,7 @@ function showAssetResult(key, asset, area) {
     serial: asset.serial_no,
     date:   asset.purchase_date,
     loc:    asset.location_name || asset.location_code,
+    qty:    Math.round(Number(asset.qty)||0),   // CHANGE (2026-12-10): จำนวนตาม master — ใช้โชว์ป้าย "ควรมี N" เฉพาะรายการ qty>1
   };
   // CHANGE (2026-12-02): ยึด master เป็นหลัก — Computer ที่มี Serial ใน master ผ่านเป็น VERIFIED ทันที
   // (เหมือนของทั่วไป) ไม่บังคับกด "Serial matches" อีก; เฉพาะ Computer ที่ master ไม่มี Serial
@@ -1373,6 +1374,15 @@ function rMatch(k,a){ return `
     ${a.date?`<div class="ir"><span class="il">Purchase date</span><span class="iv">${a.date}</span></div>`:''}
     ${a.serial?`<div class="ir"><span class="il">Serial no.</span><span class="iv">${a.serial}</span></div>`:''}
     <div class="dv"></div>
+    ${a.qty>1?`<div class="fg" id="qtybox-${k}">
+      <div class="fl">จำนวนที่พบ (Qty) <span style="margin-left:6px;padding:1px 8px;border-radius:10px;background:var(--amber-bg);border:1px solid var(--amber-bd);color:var(--amber);font-size:11px;font-weight:700;">ควรมี ${a.qty}</span></div>
+      <div style="display:flex;gap:8px;align-items:center;">
+        <button type="button" class="btn-g" style="width:48px;flex:none;" onclick="qtyStep('${k}',-1)">−</button>
+        <input class="fi" id="qty-${k}" type="number" inputmode="numeric" min="1" step="1" value="1" data-touched="0" oninput="qtyTouch('${k}')" style="text-align:center;flex:1;font-weight:700;">
+        <button type="button" class="btn-g" style="width:48px;flex:none;" onclick="qtyStep('${k}',1)">+</button>
+      </div>
+      <div id="qtyhint-${k}" style="font-size:11px;color:var(--amber);margin-top:4px;">ยังไม่ได้ยืนยันจำนวน — ถ้านับได้ 1 ชิ้นให้กด + / − หรือพิมพ์ 1 เพื่อยืนยัน</div>
+    </div>`:''}
     <div class="fg">
       <div class="fl">Photo (optional)</div>
       <div class="ph-area" onclick="document.getElementById('pm-${k}').click()" style="padding:12px;display:flex;align-items:center;gap:10px;text-align:left;">
@@ -1509,7 +1519,9 @@ async function updateScanLog(qrKey, extra={}) {
         remark: extra.remark ?? null,
         serial_found: extra.serial_found ?? null,
         serial_match: extra.serial_match ?? null,
-        condition: extra.condition ?? null
+        condition: extra.condition ?? null,
+        scanned_qty: extra.scanned_qty ?? null,
+        qty_confirmed: extra.qty_confirmed ?? null
       })
     });
   } catch(e) {
@@ -1518,8 +1530,35 @@ async function updateScanLog(qrKey, extra={}) {
   }
 }
 
+// ── QTY (2026-12-10) ─────────────────────────────────────────
+// กติกา: สแกนแล้วนับเป็น 1 เสมอ (POST /scans ตอนสแกน) — ถ้ามีหลายชิ้นให้ใส่จำนวนแล้วกด SAVE & NEXT
+// → PATCH /scans (ไม่ POST ซ้ำ ตามกฎ CLAUDE.md ข้อ 5.7) ส่ง scanned_qty + qty_confirmed=true
+// ถ้า master qty>1 แล้วผู้ใช้ไม่แตะช่องนี้ จะไม่ส่งอะไร → DB คง scanned_qty=1, qty_confirmed=false (HQ เห็นธง)
+function qtyTouch(k) {
+  const el = document.getElementById('qty-'+k); if (!el) return;
+  el.dataset.touched = '1';
+  const hint = document.getElementById('qtyhint-'+k);
+  if (hint) { hint.textContent = '✓ ยืนยันจำนวนแล้ว'; hint.style.color = 'var(--green)'; }
+}
+function qtyStep(k, d) {
+  const el = document.getElementById('qty-'+k); if (!el) return;
+  const v = Math.max(1, (parseInt(el.value,10)||1) + d);
+  el.value = v; qtyTouch(k);
+}
+// คืน {scanned_qty, qty_confirmed:true} เมื่อผู้ใช้ยืนยันจำนวน, null เมื่อไม่มีช่อง/ไม่ได้แตะ, 'invalid' เมื่อค่าไม่ถูกต้อง
+function readQty(k) {
+  const el = document.getElementById('qty-'+k);
+  if (!el || el.dataset.touched !== '1') return null;
+  const q = Number(el.value);
+  if (!Number.isInteger(q) || q < 1 || q > 100000) return 'invalid';
+  return { scanned_qty: q, qty_confirmed: true };
+}
+
 async function saveRemark(k,n) {
   const r = document.getElementById('rm-'+k)?.value||'';
+  const qx = readQty(k);
+  if (qx === 'invalid') { toast('⚠ จำนวนต้องเป็นจำนวนเต็มตั้งแต่ 1 ขึ้นไป'); return; }
+  const qExtra = qx || {};
   const fileInp = document.getElementById('pm-'+k);
   const file = fileInp?.files[0] || null;
   if (file) {
@@ -1529,21 +1568,21 @@ async function saveRemark(k,n) {
     try {
       const url = await uploadToCloudinary(file, S.branch||'unknown');
       commit(k, n, 'matched', {remark:r, photo_url:url});
-      await updateScanLog(k, {remark:r, photo_url:url});
+      await updateScanLog(k, {remark:r, photo_url:url, ...qExtra});
       speak(VOICE.saved);     // 🔊 "บันทึกเรียบร้อย"
     } catch(e) {
       commit(k, n, 'matched', {remark:r});
-      await updateScanLog(k, {remark:r});
+      await updateScanLog(k, {remark:r, ...qExtra});
       speak(VOICE.saved);
       toast('⚠ Upload รูปล้มเหลว — บันทึกโดยไม่มีรูป');
     } finally {
       pendingUpload = false;
       showUploadOverlay(false);
     }
-  } else if (r) {
-    // มีแค่ remark ไม่มีรูป — ยังต้องอัปเดต record เดิมเพราะ commit แรกไม่มี remark
+  } else if (r || qx) {
+    // มีแค่ remark (หรือแค่ยืนยันจำนวน) ไม่มีรูป — ยังต้องอัปเดต record เดิมเพราะ commit แรกไม่มี remark
     commit(k,n,'matched',{remark:r});
-    await updateScanLog(k, {remark:r});
+    await updateScanLog(k, {remark:r, ...qExtra});
     speak(VOICE.saved);       // 🔊 "บันทึกเรียบร้อย"
   } else {
     // ไม่มีทั้งรูปและ remark เพิ่มเติม — scan ถูกบันทึกครบแล้วตอน queueScanLog() ตอนสแกนเจอ
@@ -2606,7 +2645,7 @@ function toast(m) {
 /* ── AUTO-UPDATE: เช็กเวอร์ชันหน้าเว็บ (กันเครื่องหน้างานค้างหน้าเก่าในแคช) ──
    ทุกครั้งที่ deploy ต้องแก้ APP_VERSION ในไฟล์ .html ทั้ง 3 ไฟล์ และ version.json ให้เป็นเลขเดียวกัน */
 (function () {
-  var APP_VERSION = '2026-12-09.3';
+  var APP_VERSION = '2026-12-10.1';
   var busy = false;
   function atLogin() { return !!document.getElementById('sl') && document.getElementById('sl').classList.contains('active'); }
   function go(v) {

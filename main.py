@@ -150,6 +150,8 @@ class ScanLogPatchByQR(BaseModel):
     dept_note: Optional[str] = None
     assigned_employee_id: Optional[str] = None
     assigned_employee_name: Optional[str] = None
+    scanned_qty: Optional[int] = None       # จำนวนที่นับเจอจริง (>=1) — สแกนครั้งแรกนับเป็น 1 เสมอ, PATCH เมื่อมีหลายชิ้น
+    qty_confirmed: Optional[bool] = None    # ผู้ใช้กดยืนยันจำนวนเองแล้ว (ใช้แยกจาก "ยังเป็นค่าเริ่มต้น 1")
 
 class UnmatchedUpdate(BaseModel):
     status: str
@@ -861,6 +863,7 @@ def get_scans(session_id: int, db=Depends(get_db), user=Depends(get_current_user
         SELECT sl.id, sl.scanned_at, sl.serial_match, sl.condition, sl.remark, sl.photo_url,
                sl.scanned_department, sl.dept_mismatch, sl.dept_note,
                sl.assigned_employee_id, sl.assigned_employee_name,
+               sl.scanned_qty, sl.qty_confirmed, a.qty AS master_qty,
                a.qr_key, a.name, a.serial_no, a.department AS master_department
         FROM scan_logs sl
         JOIN assets a ON a.id = sl.asset_id
@@ -982,6 +985,7 @@ def hq_get_scans(db=Depends(get_db), user=Depends(get_current_user)):
         SELECT sl.id, sl.condition, sl.serial_found, sl.serial_match, sl.photo_url,
                sl.scanned_at, sl.hq_note, sl.scanned_department, sl.dept_mismatch, sl.dept_note,
                sl.assigned_employee_id, sl.assigned_employee_name,
+               sl.scanned_qty, sl.qty_confirmed, a.qty AS master_qty,
                a.asset_code, a.seq, a.qr_key,
                a.name AS asset_name, a.serial_no AS serial_master, a.department AS master_department,
                u.email AS auditor,
@@ -1132,6 +1136,11 @@ def update_scan_by_qr(session_id: int, qr_key: str, req: ScanLogPatchByQR,
     if req.dept_note is not None: fields.append("dept_note = %s"); values.append(req.dept_note)
     if req.assigned_employee_id is not None: fields.append("assigned_employee_id = %s"); values.append(req.assigned_employee_id)
     if req.assigned_employee_name is not None: fields.append("assigned_employee_name = %s"); values.append(req.assigned_employee_name)
+    if req.scanned_qty is not None:
+        if req.scanned_qty < 1 or req.scanned_qty > 100000:
+            raise HTTPException(status_code=400, detail="scanned_qty ต้องเป็นจำนวนเต็ม 1–100000")
+        fields.append("scanned_qty = %s"); values.append(req.scanned_qty)
+    if req.qty_confirmed is not None: fields.append("qty_confirmed = %s"); values.append(req.qty_confirmed)
     if not fields:
         raise HTTPException(status_code=400, detail="No fields to update")
     fields.append("updated_at = NOW()")
