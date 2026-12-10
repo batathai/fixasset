@@ -491,6 +491,7 @@ body.in-app .screen{min-height:calc(100vh - 54px);}
         <div class="sc-prog-info">
           <div class="sc-prog-k">ความคืบหน้าการตรวจนับ</div>
           <div class="sc-prog-n"><b id="pb-cnt">0 / 0</b> รายการ</div>
+          <div id="pb-split" style="display:none;font-size:12px;color:var(--gray2);margin:-4px 0 8px;">สแกนตรง <b id="pb-direct" style="font-size:14px;color:var(--gray1);">0</b> · ตัดอัตโนมัติ <b id="pb-auto" style="font-size:14px;color:#0F6AA8;">0</b></div>
           <div class="sc-bar"><i></i></div>
           <div class="sc-prog-chips">
             <span class="chip ok">✓ ตรวจพบแล้ว <b id="cl-ok">0</b></span>
@@ -792,6 +793,7 @@ let scanQueue = [], isSyncing = false;
 const photoBlobs = {};
 let pendingUpload = false;
 let CHECKLIST = [], noQRList = [], clVisible = false;
+let AUTO_KEYS = new Set();   // 2026-12-10: qr_key ของแถวที่ระบบตัด Master ให้อัตโนมัติ (จาก DB + ที่เพิ่งตัดในเครื่องนี้)
 let CHECKLIST_BRANCH = null;                 // สาขาที่ CHECKLIST ปัจจุบันโหลดมา (กันค้างข้ามสาขา)
 // สถานะความน่าเชื่อถือของข้อมูล: Master (รายการทรัพย์สินที่ต้องตรวจ) และการซิงก์ผลสแกนจากเซิร์ฟเวอร์
 const MASTER = { ok:false, loadedAt:null, error:null, auth:false, loading:false };
@@ -1020,7 +1022,7 @@ function doLogout() {
   stopAutoRefresh();
   S = { user:null, branch:null, branchName:null, sid:null, token:null,
         scanned:new Set(), log:[], total:0, cd:false };
-  CHECKLIST = []; CHECKLIST_BRANCH = null; noQRList = []; assetCache.clear();
+  CHECKLIST = []; CHECKLIST_BRANCH = null; noQRList = []; AUTO_KEYS = new Set(); assetCache.clear();
   MASTER.ok = false; MASTER.loadedAt = null; MASTER.error = null; MASTER.auth = false; MASTER.loading = false;
   SYNC.ok = null; SYNC.at = null;
   localStorage.removeItem('bata_session');
@@ -1516,10 +1518,10 @@ function rDup(k){ return `
 // 2026-12-10: เมื่อระบุจำนวน N>1 backend จะตัด Master (verify) แถวพี่น้องให้อีก N-1 แถว แล้วตอบรายการกลับมาใน auto/removed
 function applyAutoCover(d) {
   const auto = d.auto || [], removed = d.removed || [];
-  removed.forEach(k => { S.scanned.delete(k); S.log = S.log.filter(l => l.k !== k); });
+  removed.forEach(k => { S.scanned.delete(k); AUTO_KEYS.delete(k); S.log = S.log.filter(l => l.k !== k); });
   const t = hhmm(Date.now());
   auto.forEach(x => {
-    S.scanned.add(x.qr_key);
+    S.scanned.add(x.qr_key); AUTO_KEYS.add(x.qr_key);
     if (!S.log.find(l => l.k === x.qr_key)) S.log.push({k:x.qr_key, n:x.name||x.qr_key, type:'matched', t:t, auto:true});
   });
   updatePB(); updateChecklist(); renderList(); saveSession();
@@ -1756,18 +1758,18 @@ function commit(k,n,type,extra={}) {
 function getProgress() {
   const types = new Map();
   for (const l of S.log) if (!types.has(l.k)) types.set(l.k, l.type);   // S.log เรียงใหม่สุดก่อน
-  let done = 0, flagged = 0;
+  let done = 0, flagged = 0, auto = 0;
   for (const it of CHECKLIST) {
     const isDone = S.scanned.has(it.qr_key) && types.get(it.qr_key) !== 'unmatched';
     it.status = isDone ? 'done' : 'pending';
-    if (isDone) { done++; if (types.get(it.qr_key) === 'mismatch') flagged++; }
+    if (isDone) { done++; if (types.get(it.qr_key) === 'mismatch') flagged++; if (AUTO_KEYS.has(it.qr_key)) auto++; }
   }
   const total = CHECKLIST.length;
   const unmatchedKeys = new Set(S.log.filter(l => l.type === 'unmatched').map(l => l.k));
   const validated = MASTER.ok && !MASTER.auth && SYNC.ok !== false;   // ข้อมูลยืนยันล่าสุดแล้วหรือยัง
   return {
     known: total > 0, validated, stale: total > 0 && !validated,
-    total, done, pending: total - done, flagged, matched: done - flagged,
+    total, done, auto, direct: done - auto, pending: total - done, flagged, matched: done - flagged,
     pct: total ? Math.round(done / total * 100) : 0,
     unmatched: unmatchedKeys.size, noqr: noQRList.length, scannedAll: S.scanned.size,
     complete: validated && total > 0 && done === total
@@ -1779,6 +1781,8 @@ function renderProgress() {
   const p = getProgress(), unk = !p.known;
   const pctTxt = unk ? '—' : p.pct + '%', cntTxt = unk ? '— / —' : p.done + ' / ' + p.total;
   g('pb').style.width = (unk ? 0 : p.pct) + '%';
+  const splitEl = g('pb-split');   // แสดงเมื่อมีรายการที่ระบบตัดให้อัตโนมัติ: สแกนตรง N · ตัดอัตโนมัติ M
+  if (splitEl) { splitEl.style.display = (!unk && p.auto > 0) ? '' : 'none'; const d1 = g('pb-direct'), a1 = g('pb-auto'); if (d1) d1.textContent = p.direct; if (a1) a1.textContent = p.auto; }
   g('pb-pct').textContent = pctTxt; g('pb-cnt').textContent = cntTxt; g('cl-nums').textContent = cntTxt;
   g('cl-pb').style.width = (unk ? 0 : p.pct) + '%';
   g('cl-ok').textContent = p.done; g('cl-ok-tab').textContent = p.done;
@@ -2159,6 +2163,7 @@ async function syncProgressFromDB() {
     if (res.status === 401 || res.status === 403) { MASTER.auth = true; SYNC.ok = false; renderMasterState(); return; }
     if (!res.ok) { SYNC.ok = false; renderMasterState(); return; }
     const data = await res.json();
+    AUTO_KEYS = new Set((data.scans||[]).filter(s => s.auto_from_scan_id != null).map(s => s.qr_key));
     (data.scans||[]).forEach(s => { S.scanned.add(s.qr_key); });   // Set: สแกนซ้ำ/หลายเครื่องไม่ถูกนับซ้ำ
     const dbLog = (data.scans||[]).slice(0,8).map(s => ({
       k:s.qr_key, n:s.name||s.qr_key,
@@ -2666,7 +2671,8 @@ async function deleteEntry(idx, skipConfirm) {
 
   S.scanned.delete(item.k);
   S.log.splice(idx, 1);
-  childKeys.forEach(k => { S.scanned.delete(k); S.log = S.log.filter(l => l.k !== k); });
+  AUTO_KEYS.delete(item.k);
+  childKeys.forEach(k => { S.scanned.delete(k); AUTO_KEYS.delete(k); S.log = S.log.filter(l => l.k !== k); });
   updatePB(); updateChecklist(); saveSession();
   toast(childKeys.length ? ('ลบแล้ว (รวมรายการที่ตัดอัตโนมัติ ' + childKeys.length + ' รายการ)') : 'ลบแล้ว');
   if (document.getElementById('slog')?.classList.contains('active')) showLog();
@@ -2700,7 +2706,7 @@ function toast(m) {
 /* ── AUTO-UPDATE: เช็กเวอร์ชันหน้าเว็บ (กันเครื่องหน้างานค้างหน้าเก่าในแคช) ──
    ทุกครั้งที่ deploy ต้องแก้ APP_VERSION ในไฟล์ .html ทั้ง 3 ไฟล์ และ version.json ให้เป็นเลขเดียวกัน */
 (function () {
-  var APP_VERSION = '2026-12-10.6';
+  var APP_VERSION = '2026-12-10.7';
   var busy = false;
   function atLogin() { return !!document.getElementById('sl') && document.getElementById('sl').classList.contains('active'); }
   function go(v) {
