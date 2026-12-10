@@ -223,6 +223,81 @@ def _record_scan_delete(cur, scan_row, session_id, branch_id, user, source):
     ))
 
 # ════════════════════════════════════════════════════════════════
+# AUTO-COVER (2026-12-10): สแกน QR 1 ดวงแล้วระบุจำนวน N → ตัด Master (verify) แถวพี่น้องให้อีก N-1 แถว
+# Master เก็บ "1 แถว = 1 ชิ้น" (asset_code เดียวกัน, SEQ ต่างกัน, location เดียวกัน) แต่ QR ที่ติดจริงมีดวงเดียว
+# แถวที่ตัดให้อัตโนมัติเก็บ auto_from_scan_id ชี้ไปที่ scan ต้นทาง — ลบ/ลดจำนวนที่ต้นทางแล้วแถวพวกนี้ถูกลบตาม
+# (ลบทุกครั้งบันทึก scan_delete_logs ตามกฎ CLAUDE.md ข้อ 5.8)
+# ใช้เฉพาะเมื่อ master qty ของแถวที่สแกน <= 1 ; ถ้า master qty > 1 (แถวเดียวแทนหลายชิ้น) ไม่ตัดแถวอื่น แค่เทียบจำนวน
+# ════════════════════════════════════════════════════════════════
+def _auto_cover_sync(cur, parent_scan_id, session_id, parent_asset_id, qty, user):
+    cur.execute("""
+        SELECT a.asset_code, a.location_code, a.qr_key, a.qty AS master_qty,
+               s.branch_id, s.audit_date,
+               (SELECT auto_from_scan_id FROM scan_logs WHERE id = %s) AS parent_auto
+        FROM assets a, audit_sessions s
+        WHERE a.id = %s AND s.id = %s
+    """, (parent_scan_id, parent_asset_id, session_id))
+    p = cur.fetchone()
+    if not p or p["parent_auto"] is not None:   # แถวที่ตัดอัตโนมัติเองไม่ตัดต่อ
+        return {"auto": [], "removed": [], "short": 0}
+    master_qty = float(p["master_qty"] or 0)
+    need = (int(qty) - 1) if (qty is not None and int(qty) > 1 and master_qty <= 1) else 0
+    cur.execute("""
+        SELECT sl.id, sl.session_id, a.id AS asset_id, a.asset_code, a.name, a.qr_key, a.seq
+        FROM scan_logs sl JOIN assets a ON a.id = sl.asset_id
+        WHERE sl.auto_from_scan_id = %s
+        ORDER BY a.seq DESC
+    """, (parent_scan_id,))
+    existing = [dict(r) for r in cur.fetchall()]       # SEQ มากสุดก่อน
+    removed = []
+    while len(existing) > need:                        # ลดจำนวน → ลบแถว SEQ มากสุดก่อน
+        row = existing.pop(0)
+        _record_scan_delete(cur, row, row["session_id"], p["branch_id"], user, source="auto-cover")
+        cur.execute("DELETE FROM scan_logs WHERE id = %s", (row["id"],))
+        removed.append(row["qr_key"])
+    short = 0
+    missing = need - len(existing)
+    if missing > 0:                                    # เพิ่มจำนวน → ตัดแถวที่ยังไม่ถูกสแกน SEQ น้อยสุดก่อน
+        cur.execute("""
+            SELECT a2.id, a2.qr_key, a2.name FROM assets a2
+            WHERE a2.asset_code = %s AND a2.location_code = %s AND a2.id <> %s
+              AND a2.status = 'active' AND COALESCE(a2.is_active, true) = true
+              AND NOT EXISTS (
+                  SELECT 1 FROM scan_logs sl2
+                  JOIN audit_sessions s2 ON s2.id = sl2.session_id
+                  WHERE sl2.asset_id = a2.id AND s2.branch_id = %s AND s2.audit_date = %s)
+            ORDER BY a2.seq
+            LIMIT %s
+        """, (p["asset_code"], p["location_code"], parent_asset_id, p["branch_id"], p["audit_date"], missing))
+        cands = cur.fetchall()
+        for c in cands:
+            cur.execute("""
+                INSERT INTO scan_logs (session_id, asset_id, scanned_by, condition, remark,
+                                       scanned_qty, qty_confirmed, auto_from_scan_id)
+                VALUES (%s,%s,%s,'good',%s,1,TRUE,%s)
+            """, (session_id, c["id"], user["user_id"],
+                  "ตัดอัตโนมัติจาก " + str(p["qr_key"]) + " (Qty " + str(qty) + ")", parent_scan_id))
+            existing.append({"qr_key": c["qr_key"], "name": c["name"]})
+        short = missing - len(cands)                   # Master มีแถวว่างให้ตัดไม่พอ
+    return {"auto": [{"qr_key": r["qr_key"], "name": r["name"]} for r in existing],
+            "removed": removed, "short": short}
+
+def _delete_auto_children(cur, parent_scan_id, branch_id, user, source):
+    """ลบแถวที่ตัดอัตโนมัติจาก scan ต้นทางนี้ (บันทึก audit ก่อน) — คืนรายการ qr_key ที่ลบ"""
+    cur.execute("""
+        SELECT sl.id, sl.session_id, a.id AS asset_id, a.asset_code, a.name, a.qr_key
+        FROM scan_logs sl JOIN assets a ON a.id = sl.asset_id
+        WHERE sl.auto_from_scan_id = %s
+    """, (parent_scan_id,))
+    keys = []
+    for r in cur.fetchall():
+        row = dict(r)
+        _record_scan_delete(cur, row, row["session_id"], branch_id, user, source=source)
+        cur.execute("DELETE FROM scan_logs WHERE id = %s", (row["id"],))
+        keys.append(row["qr_key"])
+    return keys
+
+# ════════════════════════════════════════════════════════════════
 # AUTH
 # ════════════════════════════════════════════════════════════════
 @app.post("/auth/login")
@@ -863,7 +938,7 @@ def get_scans(session_id: int, db=Depends(get_db), user=Depends(get_current_user
         SELECT sl.id, sl.scanned_at, sl.serial_match, sl.condition, sl.remark, sl.photo_url,
                sl.scanned_department, sl.dept_mismatch, sl.dept_note,
                sl.assigned_employee_id, sl.assigned_employee_name,
-               sl.scanned_qty, sl.qty_confirmed, a.qty AS master_qty,
+               sl.scanned_qty, sl.qty_confirmed, sl.auto_from_scan_id, a.qty AS master_qty,
                a.qr_key, a.name, a.serial_no, a.department AS master_department
         FROM scan_logs sl
         JOIN assets a ON a.id = sl.asset_id
@@ -985,7 +1060,7 @@ def hq_get_scans(db=Depends(get_db), user=Depends(get_current_user)):
         SELECT sl.id, sl.condition, sl.serial_found, sl.serial_match, sl.photo_url,
                sl.scanned_at, sl.hq_note, sl.scanned_department, sl.dept_mismatch, sl.dept_note,
                sl.assigned_employee_id, sl.assigned_employee_name,
-               sl.scanned_qty, sl.qty_confirmed, a.qty AS master_qty,
+               sl.scanned_qty, sl.qty_confirmed, sl.auto_from_scan_id, a.qty AS master_qty,
                a.asset_code, a.seq, a.qr_key,
                a.name AS asset_name, a.serial_no AS serial_master, a.department AS master_department,
                u.email AS auditor,
@@ -1048,6 +1123,7 @@ def hq_delete_scan(scan_id: int, db=Depends(get_db), user=Depends(get_current_us
     if not row:
         raise HTTPException(status_code=404, detail="Scan not found")
     _record_scan_delete(cur, dict(row), row["session_id"], row["branch_id"], user, source="hq")
+    _delete_auto_children(cur, scan_id, row["branch_id"], user, source="hq")   # แถวที่ตัดอัตโนมัติจาก scan นี้ลบตาม
     cur.execute("DELETE FROM scan_logs WHERE id = %s", (scan_id,))
     db.commit()
     return {"ok": True}
@@ -1083,9 +1159,10 @@ def delete_scan_by_qr(session_id: int, qr_key: str, db=Depends(get_db), user=Dep
     if not row:
         raise HTTPException(status_code=404, detail="ไม่พบ scan ของ QR นี้ในรอบนี้ (อาจยังไม่ถูกบันทึกเข้าระบบ)")
     _record_scan_delete(cur, dict(row), session_id, sess["branch_id"], user, source="branch")
+    child_keys = _delete_auto_children(cur, row["id"], sess["branch_id"], user, source="branch")   # แถวที่ตัดอัตโนมัติลบตาม
     cur.execute("DELETE FROM scan_logs WHERE id = %s", (row["id"],))
     db.commit()
-    return {"ok": True, "deleted_scan_id": row["id"]}
+    return {"ok": True, "deleted_scan_id": row["id"], "deleted_auto_keys": child_keys}
 
 # ════════════════════════════════════════════════════════════════
 # BRANCH SELF-SERVICE SCAN UPDATE (แก้บั๊ก "ถ่ายรูปแล้วอัพขึ้น Cloudinary สำเร็จ
@@ -1113,7 +1190,7 @@ def update_scan_by_qr(session_id: int, qr_key: str, req: ScanLogPatchByQR,
             "message": "Session นี้ปิดงานแล้ว แก้ไขจากหน้าแอพสแกนไม่ได้ กรุณาแจ้ง HQ"
         })
     cur.execute("""
-        SELECT sl.id, a.department AS master_department FROM scan_logs sl
+        SELECT sl.id, sl.asset_id, a.department AS master_department FROM scan_logs sl
         JOIN assets a ON a.id = sl.asset_id
         WHERE sl.session_id = %s AND a.qr_key = %s
     """, (session_id, qr_key))
@@ -1146,8 +1223,13 @@ def update_scan_by_qr(session_id: int, qr_key: str, req: ScanLogPatchByQR,
     fields.append("updated_at = NOW()")
     values.append(row["id"])
     cur.execute(f"UPDATE scan_logs SET {', '.join(fields)} WHERE id = %s", values)
+    cover = {"auto": [], "removed": [], "short": 0}
+    if req.scanned_qty is not None:
+        # ระบุจำนวน N>1 → ตัด Master แถวพี่น้องให้อีก N-1 แถว (ดู _auto_cover_sync)
+        cover = _auto_cover_sync(cur, row["id"], session_id, row["asset_id"], req.scanned_qty, user)
     db.commit()
-    return {"ok": True, "scan_id": row["id"]}
+    return {"ok": True, "scan_id": row["id"], "auto": cover["auto"],
+            "removed": cover["removed"], "short": cover["short"]}
 
 @app.get("/hq/scan-delete-logs")
 def hq_get_scan_delete_logs(branch_id: Optional[str] = None, session_id: Optional[int] = None,
@@ -1325,7 +1407,9 @@ def hq_get_all_assets(db=Depends(get_db), user=Depends(get_current_user)):
                    a.id, a.qr_key, a.asset_code, a.seq, a.name, a.serial_no,
                    a.location_code, a.location_override, a.department, a.purchase_date, a.status, a.qty,
                    CASE WHEN sl.id IS NOT NULL THEN true ELSE false END AS is_scanned,
-                   sl.scanned_at, sl.scanned_qty, sl.qty_confirmed, u.email AS scanned_by, s.branch_id
+                   sl.scanned_at, sl.scanned_qty, sl.qty_confirmed, sl.auto_from_scan_id,
+                   (SELECT count(*) FROM scan_logs c WHERE c.auto_from_scan_id = sl.id) AS auto_count,
+                   u.email AS scanned_by, s.branch_id
             FROM assets a
             LEFT JOIN scan_logs sl ON sl.asset_id = a.id
             LEFT JOIN users u ON u.id = sl.scanned_by

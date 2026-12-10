@@ -2023,6 +2023,8 @@ function buildStoresFromRealAssets(list, scansByQrKey){
       qty: (a.qty != null ? a.qty : (a.quantity != null ? a.quantity : 1)),
       scannedQty: (a.scanned_qty != null ? a.scanned_qty : null),   // 2026-12-10: จำนวนที่สาขานับได้จริง (null = ยังไม่สแกน)
       qtyConfirmed: (a.qty_confirmed === true),
+      autoFrom: (a.auto_from_scan_id != null),                        // แถวนี้ถูกตัด (verify) อัตโนมัติจากรายการที่ระบุจำนวน
+      autoCount: (a.auto_count != null ? Number(a.auto_count) : 0),   // รายการนี้ตัดแถวอื่นไปกี่แถว
       serial: (matchingScan && matchingScan.serial_found) || a.serial_no || a.serial || '',
       department: department,
       masterDept: masterDept,
@@ -4320,7 +4322,7 @@ function allAssetsFlat(){
     assetsByStore[s.name].forEach(function(a){
       flat.push({
         code: a.barcode, seq: a.seq, name: a.name, branch: (s.displayName || s.name), serial: (a.serial && a.serial.length) ? a.serial : a.barcode.replace('SFU', 'SN'),
-        status: a.status, scanTime: a.lastScan, qty: a.qty != null ? a.qty : 1, scannedQty: a.scannedQty, qtyConfirmed: a.qtyConfirmed, scanId: a.scanId,
+        status: a.status, scanTime: a.lastScan, qty: a.qty != null ? a.qty : 1, scannedQty: a.scannedQty, qtyConfirmed: a.qtyConfirmed, autoFrom: a.autoFrom, autoCount: a.autoCount, scanId: a.scanId,
         storeCode: s.name, qrKey: a.qrKey
       });
     });
@@ -4817,7 +4819,15 @@ document.addEventListener('click', function(e){
 function qtyCellHtml(a){
   var master = (a.qty != null ? a.qty : 1);
   if (a.scannedQty == null) return String(master);
+  // แถวที่ถูกตัดอัตโนมัติจากรายการที่ระบุจำนวน (1 แถว = 1 ชิ้น)
+  if (a.autoFrom) return '<span title="ตัด Master อัตโนมัติจากรายการที่ระบุจำนวน" style="color:#0F6AA8;font-weight:600;">1<span style="font-weight:400;font-size:11px;"> auto</span></span>';
   var s = a.scannedQty;
+  // master qty<=1 และระบุจำนวน>1: รายการนี้เป็นตัวแทน ตัดแถวพี่น้องไป (autoCount) ถ้าตัดได้ไม่ครบ = Master มีแถวไม่พอ
+  if (master <= 1 && s > 1) {
+    var covered = 1 + (a.autoCount || 0);
+    if (covered >= s) return '<span title="ระบุ ' + s + ' ชิ้น — ตัด Master ' + covered + ' รายการ" style="color:#0F6AA8;font-weight:600;">×' + s + '</span>';
+    return '<span title="ระบุ ' + s + ' ชิ้น แต่ Master มีแถวให้ตัดแค่ ' + covered + ' รายการ" style="color:#D5001C;font-weight:600;">×' + s + '<span style="font-weight:400;font-size:11px;"> (ตัด ' + covered + ')</span></span>';
+  }
   var over = s > master;
   var unconf = master > 1 && !a.qtyConfirmed;
   var short = master > 1 && a.qtyConfirmed && s < master;
@@ -4912,7 +4922,7 @@ function toggleSidebar(force){
 /* ── AUTO-UPDATE: เช็กเวอร์ชันหน้าเว็บ (กันเครื่องหน้างานค้างหน้าเก่าในแคช) ──
    ทุกครั้งที่ deploy ต้องแก้ APP_VERSION ในไฟล์ .html ทั้ง 3 ไฟล์ และ version.json ให้เป็นเลขเดียวกัน */
 (function () {
-  var APP_VERSION = '2026-12-10.5';
+  var APP_VERSION = '2026-12-10.6';
   var busy = false;
   function atLogin() { return (function(){var o=document.getElementById('loginOverlay');return !!o && getComputedStyle(o).display!=='none';})(); }
   function go(v) {

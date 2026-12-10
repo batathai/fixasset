@@ -491,7 +491,6 @@ body.in-app .screen{min-height:calc(100vh - 54px);}
         <div class="sc-prog-info">
           <div class="sc-prog-k">ความคืบหน้าการตรวจนับ</div>
           <div class="sc-prog-n"><b id="pb-cnt">0 / 0</b> รายการ</div>
-          <div id="pb-pieces" style="display:none;font-size:12px;color:var(--gray2);margin:-4px 0 8px;">นับได้รวม <b id="pb-pieces-n" style="font-size:14px;color:var(--gray1);">0</b> ชิ้น</div>
           <div class="sc-bar"><i></i></div>
           <div class="sc-prog-chips">
             <span class="chip ok">✓ ตรวจพบแล้ว <b id="cl-ok">0</b></span>
@@ -793,7 +792,6 @@ let scanQueue = [], isSyncing = false;
 const photoBlobs = {};
 let pendingUpload = false;
 let CHECKLIST = [], noQRList = [], clVisible = false;
-let DB_QTY = new Map();   // 2026-12-10: qr_key → scanned_qty จาก DB (ใช้รวม "นับได้กี่ชิ้น")
 let CHECKLIST_BRANCH = null;                 // สาขาที่ CHECKLIST ปัจจุบันโหลดมา (กันค้างข้ามสาขา)
 // สถานะความน่าเชื่อถือของข้อมูล: Master (รายการทรัพย์สินที่ต้องตรวจ) และการซิงก์ผลสแกนจากเซิร์ฟเวอร์
 const MASTER = { ok:false, loadedAt:null, error:null, auth:false, loading:false };
@@ -1387,7 +1385,7 @@ function rMatch(k,a){ return `
       </div>
       ${a.qty>1
         ?`<div id="qtyhint-${k}" style="font-size:11px;color:var(--amber);margin-top:4px;">ยังไม่ได้ยืนยันจำนวน — ถ้านับได้ 1 ชิ้นให้กด + / − หรือพิมพ์ 1 เพื่อยืนยัน</div>`
-        :`<div id="qtyhint-${k}" style="font-size:11px;color:var(--gray3);margin-top:4px;">นับเป็น 1 ชิ้นอัตโนมัติ — เปลี่ยนเฉพาะเมื่อ QR นี้มีหลายชิ้น</div>`}
+        :`<div id="qtyhint-${k}" style="font-size:11px;color:var(--gray3);margin-top:4px;">นับเป็น 1 ชิ้นอัตโนมัติ — ถ้า QR นี้แทนหลายชิ้น ใส่จำนวนแล้วกด SAVE & NEXT ระบบจะตัดรายการอื่นใน Master ให้</div>`}
     </div>
     <div class="fg">
       <div class="fl">Photo (optional)</div>
@@ -1515,10 +1513,23 @@ function rDup(k){ return `
 // ตอบ 409 already_scanned กลับมา แล้ว photo_url ก็หายไปเงียบๆ เพราะ reliableSend()
 // ปฏิบัติกับ 409 เหมือนสำเร็จ (ดูคอมเมนต์ในนั้น) — ตอนนี้เปลี่ยนไปเรียก updateScanLog()
 // (PATCH /scans) แทน เพื่อ "แก้ไข" record เดิมที่มีอยู่แล้ว ไม่ใช่พยายามสร้างซ้ำ
+// 2026-12-10: เมื่อระบุจำนวน N>1 backend จะตัด Master (verify) แถวพี่น้องให้อีก N-1 แถว แล้วตอบรายการกลับมาใน auto/removed
+function applyAutoCover(d) {
+  const auto = d.auto || [], removed = d.removed || [];
+  removed.forEach(k => { S.scanned.delete(k); S.log = S.log.filter(l => l.k !== k); });
+  const t = hhmm(Date.now());
+  auto.forEach(x => {
+    S.scanned.add(x.qr_key);
+    if (!S.log.find(l => l.k === x.qr_key)) S.log.push({k:x.qr_key, n:x.name||x.qr_key, type:'matched', t:t, auto:true});
+  });
+  updatePB(); updateChecklist(); renderList(); saveSession();
+  if (d.short > 0) toast('⚠ Master มีแถวให้ตัดไม่พอ ขาดอีก ' + d.short + ' แถว — แจ้ง HQ ตรวจจำนวนใน Master');
+  else if (auto.length) toast('✓ ตัด Master เพิ่มอีก ' + auto.length + ' รายการ (รวม ' + (auto.length+1) + ' ชิ้น)');
+}
 async function updateScanLog(qrKey, extra={}) {
-  if (!S.sid||!S.token) return;
+  if (!S.sid||!S.token) return null;
   try {
-    await fetch(API+'/scans?session_id='+S.sid+'&qr_key='+encodeURIComponent(qrKey), {
+    const res = await fetch(API+'/scans?session_id='+S.sid+'&qr_key='+encodeURIComponent(qrKey), {
       method:'PATCH', headers:{'Content-Type':'application/json','Authorization':'Bearer '+S.token},
       body: JSON.stringify({
         photo_url: extra.photo_url ?? null,
@@ -1530,6 +1541,9 @@ async function updateScanLog(qrKey, extra={}) {
         qty_confirmed: extra.qty_confirmed ?? null
       })
     });
+    const d = res.ok ? await res.json().catch(() => null) : null;
+    if (d) applyAutoCover(d);
+    return d;
   } catch(e) {
     // best effort — scan หลักถูกบันทึกไปแล้วตอน commit แรก แค่รูป/remark เพิ่มเติมนี้อาจไม่ติด
     toast('⚠️ บันทึกรูป/remark เพิ่มเติมไม่สำเร็จ (ตัวสแกนหลักถูกบันทึกแล้ว)');
@@ -1742,23 +1756,18 @@ function commit(k,n,type,extra={}) {
 function getProgress() {
   const types = new Map();
   for (const l of S.log) if (!types.has(l.k)) types.set(l.k, l.type);   // S.log เรียงใหม่สุดก่อน
-  const localQty = new Map();   // จำนวนที่เพิ่งใส่ในเครื่องนี้ (S.log เรียงใหม่สุดก่อน) — ใหม่กว่าค่าจาก DB
-  for (const l of S.log) if (l.scanned_qty != null && !localQty.has(l.k)) localQty.set(l.k, l.scanned_qty);
-  let done = 0, flagged = 0, pieces = 0;
+  let done = 0, flagged = 0;
   for (const it of CHECKLIST) {
     const isDone = S.scanned.has(it.qr_key) && types.get(it.qr_key) !== 'unmatched';
     it.status = isDone ? 'done' : 'pending';
-    if (isDone) {
-      done++; if (types.get(it.qr_key) === 'mismatch') flagged++;
-      pieces += (localQty.get(it.qr_key) ?? DB_QTY.get(it.qr_key) ?? 1);
-    }
+    if (isDone) { done++; if (types.get(it.qr_key) === 'mismatch') flagged++; }
   }
   const total = CHECKLIST.length;
   const unmatchedKeys = new Set(S.log.filter(l => l.type === 'unmatched').map(l => l.k));
   const validated = MASTER.ok && !MASTER.auth && SYNC.ok !== false;   // ข้อมูลยืนยันล่าสุดแล้วหรือยัง
   return {
     known: total > 0, validated, stale: total > 0 && !validated,
-    total, done, pieces, pending: total - done, flagged, matched: done - flagged,
+    total, done, pending: total - done, flagged, matched: done - flagged,
     pct: total ? Math.round(done / total * 100) : 0,
     unmatched: unmatchedKeys.size, noqr: noQRList.length, scannedAll: S.scanned.size,
     complete: validated && total > 0 && done === total
@@ -1770,8 +1779,6 @@ function renderProgress() {
   const p = getProgress(), unk = !p.known;
   const pctTxt = unk ? '—' : p.pct + '%', cntTxt = unk ? '— / —' : p.done + ' / ' + p.total;
   g('pb').style.width = (unk ? 0 : p.pct) + '%';
-  const pcs = g('pb-pieces');   // แสดงเฉพาะเมื่อมีรายการที่นับมากกว่า 1 ชิ้น (จำนวนชิ้น ≠ จำนวนรายการ)
-  if (pcs) { pcs.style.display = (!unk && p.pieces !== p.done) ? '' : 'none'; const pn = g('pb-pieces-n'); if (pn) pn.textContent = p.pieces; }
   g('pb-pct').textContent = pctTxt; g('pb-cnt').textContent = cntTxt; g('cl-nums').textContent = cntTxt;
   g('cl-pb').style.width = (unk ? 0 : p.pct) + '%';
   g('cl-ok').textContent = p.done; g('cl-ok-tab').textContent = p.done;
@@ -2152,7 +2159,6 @@ async function syncProgressFromDB() {
     if (res.status === 401 || res.status === 403) { MASTER.auth = true; SYNC.ok = false; renderMasterState(); return; }
     if (!res.ok) { SYNC.ok = false; renderMasterState(); return; }
     const data = await res.json();
-    DB_QTY = new Map((data.scans||[]).map(s => [s.qr_key, s.scanned_qty != null ? s.scanned_qty : 1]));
     (data.scans||[]).forEach(s => { S.scanned.add(s.qr_key); });   // Set: สแกนซ้ำ/หลายเครื่องไม่ถูกนับซ้ำ
     const dbLog = (data.scans||[]).slice(0,8).map(s => ({
       k:s.qr_key, n:s.name||s.qr_key,
@@ -2631,12 +2637,14 @@ async function deleteEntry(idx, skipConfirm) {
   // FIX: เดิมลบแค่ S.log/S.scanned ในเครื่อง (localStorage) ไม่เคยยิงไปลบที่ backend จริง
   // พอ syncProgressFromDB() ดึงข้อมูลจาก server มาอีกรอบ รายการที่ "ลบ" ไปก็โผล่กลับมาเหมือนเดิม
   // ตอนนี้ยิง DELETE /scans (ผูกด้วย session_id + qr_key) ไปที่ backend ก่อนเสมอ
+  let childKeys = [];   // แถวที่ถูกตัดอัตโนมัติจากรายการนี้ (backend ลบตาม)
   if (S.sid && S.token) {
     try {
       const res = await fetch(API + '/scans?session_id=' + S.sid + '&qr_key=' + encodeURIComponent(item.k), {
         method: 'DELETE',
         headers: {'Authorization':'Bearer '+S.token}
       });
+      if (res.ok) { const dd = await res.json().catch(() => ({})); childKeys = dd.deleted_auto_keys || []; }
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
         const errInfo = data.detail && typeof data.detail === 'object' ? data.detail : null;
@@ -2658,8 +2666,9 @@ async function deleteEntry(idx, skipConfirm) {
 
   S.scanned.delete(item.k);
   S.log.splice(idx, 1);
+  childKeys.forEach(k => { S.scanned.delete(k); S.log = S.log.filter(l => l.k !== k); });
   updatePB(); updateChecklist(); saveSession();
-  toast('ลบแล้ว');
+  toast(childKeys.length ? ('ลบแล้ว (รวมรายการที่ตัดอัตโนมัติ ' + childKeys.length + ' รายการ)') : 'ลบแล้ว');
   if (document.getElementById('slog')?.classList.contains('active')) showLog();
   if (document.getElementById('ssum')?.classList.contains('active')) renderSumScreen();
   return true;
@@ -2691,7 +2700,7 @@ function toast(m) {
 /* ── AUTO-UPDATE: เช็กเวอร์ชันหน้าเว็บ (กันเครื่องหน้างานค้างหน้าเก่าในแคช) ──
    ทุกครั้งที่ deploy ต้องแก้ APP_VERSION ในไฟล์ .html ทั้ง 3 ไฟล์ และ version.json ให้เป็นเลขเดียวกัน */
 (function () {
-  var APP_VERSION = '2026-12-10.5';
+  var APP_VERSION = '2026-12-10.6';
   var busy = false;
   function atLogin() { return !!document.getElementById('sl') && document.getElementById('sl').classList.contains('active'); }
   function go(v) {
