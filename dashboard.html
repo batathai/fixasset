@@ -1649,8 +1649,8 @@ function currentAssetSummaryBranchLabel(){
   return names.length === 1 ? names[0] : (names.length + ' สาขา: ' + names.slice(0, 10).join(', ') + (names.length > 10 ? ', ...' : ''));
 }
 
-var OVERVIEW_EXPORT_HEADERS = ['Asset Code', 'Asset Name', 'Serial No.', 'Location', 'Qty', 'Status', 'Last Scan'];
-var OVERVIEW_EXPORT_HEADERS_OFFICE = ['Asset Code', 'Asset Name', 'Serial No.', 'Location', 'Department', 'Employee', 'Qty', 'Status', 'Last Scan'];
+var OVERVIEW_EXPORT_HEADERS = ['Asset Code', 'Asset Name', 'Serial No.', 'Location', 'Qty', 'Counted Qty', 'Status', 'Last Scan'];
+var OVERVIEW_EXPORT_HEADERS_OFFICE = ['Asset Code', 'Asset Name', 'Serial No.', 'Location', 'Department', 'Employee', 'Qty', 'Counted Qty', 'Status', 'Last Scan'];
 function overviewExportHeaders(){
   var isOfficeView = OFFICE_VIEW_CODES.indexOf(currentStore) > -1;
   return isOfficeView ? OVERVIEW_EXPORT_HEADERS_OFFICE : OVERVIEW_EXPORT_HEADERS;
@@ -1660,7 +1660,7 @@ function overviewExportRows(){
   return lastOverviewExportList.map(function(a){
     var row = [a.barcode, a.name, (a.serial || ''), a.location];
     if(isOfficeView) row.push(a.department + (a.deptMismatch ? ' (ย้ายแผนก)' : ''), a.employeeName);
-    row.push((a.qty != null ? a.qty : 1), a.status, formatDateShort(a.lastScan));
+    row.push((a.qty != null ? a.qty : 1), (a.scannedQty != null ? a.scannedQty : ''), a.status, formatDateShort(a.lastScan));
     return row;
   });
 }
@@ -1696,10 +1696,10 @@ async function exportOverviewExcel(){
   }
 }
 
-var AS_EXPORT_HEADERS = ['Asset Code', 'Asset Name', 'Branch', 'Serial No.', 'Qty', 'Status', 'Last Scan'];
+var AS_EXPORT_HEADERS = ['Asset Code', 'Asset Name', 'Branch', 'Serial No.', 'Qty', 'Counted Qty', 'Status', 'Last Scan'];
 function assetSummaryExportRows(){
   return lastAssetSummaryExportList.map(function(a){
-    return [a.code, a.name, a.branch, a.serial, (a.qty != null ? a.qty : 1), a.status, formatDateShort(a.scanTime)];
+    return [a.code, a.name, a.branch, a.serial, (a.qty != null ? a.qty : 1), (a.scannedQty != null ? a.scannedQty : ''), a.status, formatDateShort(a.scanTime)];
   });
 }
 function exportAssetSummaryCSV(){
@@ -2021,6 +2021,8 @@ function buildStoresFromRealAssets(list, scansByQrKey){
       locationOverride: a.location_override === true,
       qrKey: qrKey,
       qty: (a.qty != null ? a.qty : (a.quantity != null ? a.quantity : 1)),
+      scannedQty: (a.scanned_qty != null ? a.scanned_qty : null),   // 2026-12-10: จำนวนที่สาขานับได้จริง (null = ยังไม่สแกน)
+      qtyConfirmed: (a.qty_confirmed === true),
       serial: (matchingScan && matchingScan.serial_found) || a.serial_no || a.serial || '',
       department: department,
       masterDept: masterDept,
@@ -2650,7 +2652,7 @@ function renderAssetList(){
       + '<div class="asset-cell-1l" title="' + _hmEsc(a.location) + '">' + a.location + '</div>'
       + (isOfficeView ? ('<div>' + a.department + (a.deptMismatch ? ('<span class="dept-warn-badge" title="แผนกที่สแกนต่างจาก master (' + a.masterDept + ')">⚠ ย้ายแผนก</span>') : '') + '</div>'
         + '<div class="asset-cell-1l" title="' + _hmEsc(a.employeeName) + '" style="font-size:12.5px;color:var(--ink-2);">' + a.employeeName + '</div>') : '')
-      + '<div style="text-align:center;">' + (a.qty != null ? a.qty : 1) + '</div>'
+      + '<div style="text-align:center;">' + qtyCellHtml(a) + '</div>'
       + '<div>' + statusPillHtml(a.status) + '</div>'
       + '<div class="row-time">' + formatDateShort(a.lastScan) + '</div>'
       + '<div class="as-row-actions">'
@@ -4318,7 +4320,7 @@ function allAssetsFlat(){
     assetsByStore[s.name].forEach(function(a){
       flat.push({
         code: a.barcode, seq: a.seq, name: a.name, branch: (s.displayName || s.name), serial: (a.serial && a.serial.length) ? a.serial : a.barcode.replace('SFU', 'SN'),
-        status: a.status, scanTime: a.lastScan, qty: a.qty != null ? a.qty : 1, scanId: a.scanId,
+        status: a.status, scanTime: a.lastScan, qty: a.qty != null ? a.qty : 1, scannedQty: a.scannedQty, qtyConfirmed: a.qtyConfirmed, scanId: a.scanId,
         storeCode: s.name, qrKey: a.qrKey
       });
     });
@@ -4722,7 +4724,7 @@ function renderAssetSummary(){
       + '<td><div class="as-cell-name" title="' + String(a.name).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;') + '">' + a.name + '</div></td>'
       + '<td>' + a.branch + '</td>'
       + '<td>' + a.serial + '</td>'
-      + '<td style="text-align:center;">' + (a.qty != null ? a.qty : 1) + '</td>'
+      + '<td style="text-align:center;">' + qtyCellHtml(a) + '</td>'
       + '<td>' + statusPillHtml(a.status) + '</td>'
       + '<td>' + formatDateShort(a.scanTime) + '</td>'
       + '<td><div class="as-row-actions">'
@@ -4810,6 +4812,23 @@ document.addEventListener('click', function(e){
 });
 
 /* ---------- Shared status-pill renderer: icon dot + text, never color alone ---------- */
+// 2026-12-10: คอลัมน์ Qty — ยังไม่สแกนแสดงจำนวนตาม master; สแกนแล้วแสดง "นับได้ /ควรมี" พร้อมสีเตือน
+//   แดง = นับเกิน master, ส้ม = master>1 แต่ยังไม่ยืนยันจำนวน หรือนับได้น้อยกว่า master
+function qtyCellHtml(a){
+  var master = (a.qty != null ? a.qty : 1);
+  if (a.scannedQty == null) return String(master);
+  var s = a.scannedQty;
+  var over = s > master;
+  var unconf = master > 1 && !a.qtyConfirmed;
+  var short = master > 1 && a.qtyConfirmed && s < master;
+  var color = over ? '#D5001C' : ((unconf || short) ? '#B0560F' : 'inherit');
+  var tip = over ? ('นับได้เกินที่ master (ควรมี ' + master + ')')
+          : unconf ? ('ยังไม่ยืนยันจำนวน (ควรมี ' + master + ')')
+          : short ? ('นับได้น้อยกว่า master (ควรมี ' + master + ')')
+          : ('นับได้ ' + s + ' / ควรมี ' + master);
+  return '<span title="' + tip + '" style="color:' + color + ';font-weight:600;">' + s
+       + '<span style="font-weight:400;font-size:11px;"> /' + master + '</span></span>';
+}
 function statusPillHtml(status){
   var label = status.charAt(0).toUpperCase() + status.slice(1);
   return '<span class="status-pill ' + status + '"><span class="sp-dot"></span>' + label + '</span>';
@@ -4893,7 +4912,7 @@ function toggleSidebar(force){
 /* ── AUTO-UPDATE: เช็กเวอร์ชันหน้าเว็บ (กันเครื่องหน้างานค้างหน้าเก่าในแคช) ──
    ทุกครั้งที่ deploy ต้องแก้ APP_VERSION ในไฟล์ .html ทั้ง 3 ไฟล์ และ version.json ให้เป็นเลขเดียวกัน */
 (function () {
-  var APP_VERSION = '2026-12-10.3';
+  var APP_VERSION = '2026-12-10.4';
   var busy = false;
   function atLogin() { return (function(){var o=document.getElementById('loginOverlay');return !!o && getComputedStyle(o).display!=='none';})(); }
   function go(v) {

@@ -1325,7 +1325,7 @@ def hq_get_all_assets(db=Depends(get_db), user=Depends(get_current_user)):
                    a.id, a.qr_key, a.asset_code, a.seq, a.name, a.serial_no,
                    a.location_code, a.location_override, a.department, a.purchase_date, a.status, a.qty,
                    CASE WHEN sl.id IS NOT NULL THEN true ELSE false END AS is_scanned,
-                   sl.scanned_at, u.email AS scanned_by, s.branch_id
+                   sl.scanned_at, sl.scanned_qty, sl.qty_confirmed, u.email AS scanned_by, s.branch_id
             FROM assets a
             LEFT JOIN scan_logs sl ON sl.asset_id = a.id
             LEFT JOIN users u ON u.id = sl.scanned_by
