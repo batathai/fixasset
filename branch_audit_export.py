@@ -330,21 +330,31 @@ def _build_summary(wb, req: BranchAuditExportRequest, d, exported_by: str):
 
     # ── ระบุจำนวนหลายชิ้น ──
     r = _section(sh, r, f"รายการที่ระบุจำนวนหลายชิ้น ({len(d['multi'])} รายการ)", "MULTI-QTY — สแกน 1 ป้าย ระบุจำนวน ระบบตัด Master ให้อัตโนมัติ")
+    sh.put(r, 1, NCOL, "สาขาสแกนป้ายเดียวแล้วระบุจำนวนชิ้น ระบบจะตัด (verify) แถวอื่นของรายการเดียวกันใน Master ให้ตามจำนวน — "
+                       "ถ้าแถวใน Master มีน้อยกว่าจำนวนที่นับได้ ส่วนต่างคือของที่ Master ไม่มีรองรับ ควรให้ HQ ตรวจสอบ",
+           font=_f(9, False, GRAY_TXT, True), wrap=True, valign="top")
+    ws.row_dimensions[r].height = 26
+    r += 1
     if d["multi"]:
-        _table_head(sh, r, [(1, 3, "Asset Code", "left"), (4, 7, "ชื่อสินทรัพย์", "left"), (8, 8, "จำนวนที่ระบุ", "center"),
-                            (9, 9, "ตัด Master", "center"), (10, 12, "หมายเหตุ", "left")])
+        base_rows = {}
+        for x in req.rows:
+            bk = _base_of(str(x.get("code") or ""))
+            base_rows[bk] = base_rows.get(bk, 0) + 1
+        _table_head(sh, r, [(1, 3, "Asset Code", "left"), (4, 6, "ชื่อสินทรัพย์", "left"), (7, 7, "นับได้ (ชิ้น)", "center"),
+                            (8, 8, "Master มีแถว", "center"), (9, 9, "ตัดให้แล้ว", "center"), (10, 12, "ส่วนต่าง", "left")])
         r += 1
         for i, m in enumerate(sorted(d["multi"], key=lambda x: str(x["r"].get("code")))):
             fill = _fill(GRAY_BG) if i % 2 else None
             rr = m["r"]
             sh.put(r, 1, 3, rr.get("code"), font=_f(10, True), fill=fill, border=True)
-            sh.put(r, 4, 7, rr.get("name"), fill=fill, border=True)
-            sh.put(r, 8, 8, m["n"], font=_f(10, True, BLUE), fill=fill, align="center", border=True)
+            sh.put(r, 4, 6, rr.get("name"), fill=fill, border=True)
+            sh.put(r, 7, 7, m["n"], font=_f(10, True, BLUE), fill=fill, align="center", border=True)
+            sh.put(r, 8, 8, base_rows.get(_base_of(str(rr.get("code") or "")), 1), fill=fill, align="center", border=True)
             sh.put(r, 9, 9, m["covered"], fill=fill, align="center", border=True)
             if m["short"] > 0:
-                sh.put(r, 10, 12, f"Master ไม่พอ — เกิน {m['short']} ชิ้น", font=_f(9, True, RED), fill=_fill(RED_BG), border=True)
+                sh.put(r, 10, 12, f"นับได้มากกว่า Master {m['short']} ชิ้น", font=_f(9, True, RED), fill=_fill(RED_BG), border=True)
             else:
-                sh.put(r, 10, 12, "ตัดครบตามจำนวน", font=_f(9, False, GREEN), fill=fill, border=True)
+                sh.put(r, 10, 12, "ตรงกับ Master", font=_f(9, False, GREEN), fill=fill, border=True)
             r += 1
     else:
         r = _empty_note(sh, r)
