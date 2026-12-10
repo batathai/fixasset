@@ -1374,15 +1374,17 @@ function rMatch(k,a){ return `
     ${a.date?`<div class="ir"><span class="il">Purchase date</span><span class="iv">${a.date}</span></div>`:''}
     ${a.serial?`<div class="ir"><span class="il">Serial no.</span><span class="iv">${a.serial}</span></div>`:''}
     <div class="dv"></div>
-    ${a.qty>1?`<div class="fg" id="qtybox-${k}">
-      <div class="fl">จำนวนที่พบ (Qty) <span style="margin-left:6px;padding:1px 8px;border-radius:10px;background:var(--amber-bg);border:1px solid var(--amber-bd);color:var(--amber);font-size:11px;font-weight:700;">ควรมี ${a.qty}</span></div>
+    <div class="fg" id="qtybox-${k}">
+      <div class="fl">จำนวนที่พบ (Qty) ${a.qty>1?`<span style="margin-left:6px;padding:1px 8px;border-radius:10px;background:var(--amber-bg);border:1px solid var(--amber-bd);color:var(--amber);font-size:11px;font-weight:700;">ควรมี ${a.qty}</span>`:''}</div>
       <div style="display:flex;gap:8px;align-items:center;">
         <button type="button" class="btn-g" style="width:48px;flex:none;" onclick="qtyStep('${k}',-1)">−</button>
         <input class="fi" id="qty-${k}" type="number" inputmode="numeric" min="1" step="1" value="1" data-touched="0" oninput="qtyTouch('${k}')" style="text-align:center;flex:1;font-weight:700;">
         <button type="button" class="btn-g" style="width:48px;flex:none;" onclick="qtyStep('${k}',1)">+</button>
       </div>
-      <div id="qtyhint-${k}" style="font-size:11px;color:var(--amber);margin-top:4px;">ยังไม่ได้ยืนยันจำนวน — ถ้านับได้ 1 ชิ้นให้กด + / − หรือพิมพ์ 1 เพื่อยืนยัน</div>
-    </div>`:''}
+      ${a.qty>1
+        ?`<div id="qtyhint-${k}" style="font-size:11px;color:var(--amber);margin-top:4px;">ยังไม่ได้ยืนยันจำนวน — ถ้านับได้ 1 ชิ้นให้กด + / − หรือพิมพ์ 1 เพื่อยืนยัน</div>`
+        :`<div id="qtyhint-${k}" style="font-size:11px;color:var(--gray3);margin-top:4px;">นับเป็น 1 ชิ้นอัตโนมัติ — เปลี่ยนเฉพาะเมื่อ QR นี้มีหลายชิ้น</div>`}
+    </div>
     <div class="fg">
       <div class="fl">Photo (optional)</div>
       <div class="ph-area" onclick="document.getElementById('pm-${k}').click()" style="padding:12px;display:flex;align-items:center;gap:10px;text-align:left;">
@@ -2645,7 +2647,7 @@ function toast(m) {
 /* ── AUTO-UPDATE: เช็กเวอร์ชันหน้าเว็บ (กันเครื่องหน้างานค้างหน้าเก่าในแคช) ──
    ทุกครั้งที่ deploy ต้องแก้ APP_VERSION ในไฟล์ .html ทั้ง 3 ไฟล์ และ version.json ให้เป็นเลขเดียวกัน */
 (function () {
-  var APP_VERSION = '2026-12-10.1';
+  var APP_VERSION = '2026-12-10.2';
   var busy = false;
   function atLogin() { return !!document.getElementById('sl') && document.getElementById('sl').classList.contains('active'); }
   function go(v) {
