@@ -491,6 +491,7 @@ body.in-app .screen{min-height:calc(100vh - 54px);}
         <div class="sc-prog-info">
           <div class="sc-prog-k">ความคืบหน้าการตรวจนับ</div>
           <div class="sc-prog-n"><b id="pb-cnt">0 / 0</b> รายการ</div>
+          <div id="pb-pieces" style="display:none;font-size:12px;color:var(--gray2);margin:-4px 0 8px;">นับได้รวม <b id="pb-pieces-n" style="font-size:14px;color:var(--gray1);">0</b> ชิ้น</div>
           <div class="sc-bar"><i></i></div>
           <div class="sc-prog-chips">
             <span class="chip ok">✓ ตรวจพบแล้ว <b id="cl-ok">0</b></span>
@@ -792,6 +793,7 @@ let scanQueue = [], isSyncing = false;
 const photoBlobs = {};
 let pendingUpload = false;
 let CHECKLIST = [], noQRList = [], clVisible = false;
+let DB_QTY = new Map();   // 2026-12-10: qr_key → scanned_qty จาก DB (ใช้รวม "นับได้กี่ชิ้น")
 let CHECKLIST_BRANCH = null;                 // สาขาที่ CHECKLIST ปัจจุบันโหลดมา (กันค้างข้ามสาขา)
 // สถานะความน่าเชื่อถือของข้อมูล: Master (รายการทรัพย์สินที่ต้องตรวจ) และการซิงก์ผลสแกนจากเซิร์ฟเวอร์
 const MASTER = { ok:false, loadedAt:null, error:null, auth:false, loading:false };
@@ -1571,11 +1573,11 @@ async function saveRemark(k,n) {
     speak(VOICE.uploading);   // 🔊 "กำลังอัปโหลดรูปภาพ กรุณารอสักครู่"
     try {
       const url = await uploadToCloudinary(file, S.branch||'unknown');
-      commit(k, n, 'matched', {remark:r, photo_url:url});
+      commit(k, n, 'matched', {remark:r, photo_url:url, ...qExtra});
       await updateScanLog(k, {remark:r, photo_url:url, ...qExtra});
       speak(VOICE.saved);     // 🔊 "บันทึกเรียบร้อย"
     } catch(e) {
-      commit(k, n, 'matched', {remark:r});
+      commit(k, n, 'matched', {remark:r, ...qExtra});
       await updateScanLog(k, {remark:r, ...qExtra});
       speak(VOICE.saved);
       toast('⚠ Upload รูปล้มเหลว — บันทึกโดยไม่มีรูป');
@@ -1585,7 +1587,7 @@ async function saveRemark(k,n) {
     }
   } else if (r || qx) {
     // มีแค่ remark (หรือแค่ยืนยันจำนวน) ไม่มีรูป — ยังต้องอัปเดต record เดิมเพราะ commit แรกไม่มี remark
-    commit(k,n,'matched',{remark:r});
+    commit(k,n,'matched',{remark:r, ...qExtra});
     await updateScanLog(k, {remark:r, ...qExtra});
     speak(VOICE.saved);       // 🔊 "บันทึกเรียบร้อย"
   } else {
@@ -1740,18 +1742,23 @@ function commit(k,n,type,extra={}) {
 function getProgress() {
   const types = new Map();
   for (const l of S.log) if (!types.has(l.k)) types.set(l.k, l.type);   // S.log เรียงใหม่สุดก่อน
-  let done = 0, flagged = 0;
+  const localQty = new Map();   // จำนวนที่เพิ่งใส่ในเครื่องนี้ (S.log เรียงใหม่สุดก่อน) — ใหม่กว่าค่าจาก DB
+  for (const l of S.log) if (l.scanned_qty != null && !localQty.has(l.k)) localQty.set(l.k, l.scanned_qty);
+  let done = 0, flagged = 0, pieces = 0;
   for (const it of CHECKLIST) {
     const isDone = S.scanned.has(it.qr_key) && types.get(it.qr_key) !== 'unmatched';
     it.status = isDone ? 'done' : 'pending';
-    if (isDone) { done++; if (types.get(it.qr_key) === 'mismatch') flagged++; }
+    if (isDone) {
+      done++; if (types.get(it.qr_key) === 'mismatch') flagged++;
+      pieces += (localQty.get(it.qr_key) ?? DB_QTY.get(it.qr_key) ?? 1);
+    }
   }
   const total = CHECKLIST.length;
   const unmatchedKeys = new Set(S.log.filter(l => l.type === 'unmatched').map(l => l.k));
   const validated = MASTER.ok && !MASTER.auth && SYNC.ok !== false;   // ข้อมูลยืนยันล่าสุดแล้วหรือยัง
   return {
     known: total > 0, validated, stale: total > 0 && !validated,
-    total, done, pending: total - done, flagged, matched: done - flagged,
+    total, done, pieces, pending: total - done, flagged, matched: done - flagged,
     pct: total ? Math.round(done / total * 100) : 0,
     unmatched: unmatchedKeys.size, noqr: noQRList.length, scannedAll: S.scanned.size,
     complete: validated && total > 0 && done === total
@@ -1763,6 +1770,8 @@ function renderProgress() {
   const p = getProgress(), unk = !p.known;
   const pctTxt = unk ? '—' : p.pct + '%', cntTxt = unk ? '— / —' : p.done + ' / ' + p.total;
   g('pb').style.width = (unk ? 0 : p.pct) + '%';
+  const pcs = g('pb-pieces');   // แสดงเฉพาะเมื่อมีรายการที่นับมากกว่า 1 ชิ้น (จำนวนชิ้น ≠ จำนวนรายการ)
+  if (pcs) { pcs.style.display = (!unk && p.pieces !== p.done) ? '' : 'none'; const pn = g('pb-pieces-n'); if (pn) pn.textContent = p.pieces; }
   g('pb-pct').textContent = pctTxt; g('pb-cnt').textContent = cntTxt; g('cl-nums').textContent = cntTxt;
   g('cl-pb').style.width = (unk ? 0 : p.pct) + '%';
   g('cl-ok').textContent = p.done; g('cl-ok-tab').textContent = p.done;
@@ -2143,6 +2152,7 @@ async function syncProgressFromDB() {
     if (res.status === 401 || res.status === 403) { MASTER.auth = true; SYNC.ok = false; renderMasterState(); return; }
     if (!res.ok) { SYNC.ok = false; renderMasterState(); return; }
     const data = await res.json();
+    DB_QTY = new Map((data.scans||[]).map(s => [s.qr_key, s.scanned_qty != null ? s.scanned_qty : 1]));
     (data.scans||[]).forEach(s => { S.scanned.add(s.qr_key); });   // Set: สแกนซ้ำ/หลายเครื่องไม่ถูกนับซ้ำ
     const dbLog = (data.scans||[]).slice(0,8).map(s => ({
       k:s.qr_key, n:s.name||s.qr_key,
@@ -2681,7 +2691,7 @@ function toast(m) {
 /* ── AUTO-UPDATE: เช็กเวอร์ชันหน้าเว็บ (กันเครื่องหน้างานค้างหน้าเก่าในแคช) ──
    ทุกครั้งที่ deploy ต้องแก้ APP_VERSION ในไฟล์ .html ทั้ง 3 ไฟล์ และ version.json ให้เป็นเลขเดียวกัน */
 (function () {
-  var APP_VERSION = '2026-12-10.4';
+  var APP_VERSION = '2026-12-10.5';
   var busy = false;
   function atLogin() { return !!document.getElementById('sl') && document.getElementById('sl').classList.contains('active'); }
   function go(v) {
