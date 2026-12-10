@@ -24,8 +24,7 @@ from typing import Any, Dict, List, Optional
 from fastapi import Depends, HTTPException
 from fastapi.responses import StreamingResponse
 from openpyxl import Workbook
-from openpyxl.cell.rich_text import CellRichText, TextBlock
-from openpyxl.cell.text import InlineFont
+from openpyxl.formatting.rule import DataBarRule
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 from pydantic import BaseModel
@@ -278,15 +277,12 @@ def _build_summary(wb, req: BranchAuditExportRequest, d, exported_by: str):
     # แถบความคืบหน้า
     ws.row_dimensions[r].height = 22
     sh.put(r, 1, 2, "ความคืบหน้า", font=_f(10, True, INK))
-    cells = 40
-    on = int(round(pct * cells))
-    rt = CellRichText(
-        TextBlock(InlineFont(rFont=FONT, sz=11, color=RED), "█" * on),
-        TextBlock(InlineFont(rFont=FONT, sz=11, color="D9D9DE"), "█" * (cells - on)),
-    )
-    c = sh.put(r, 3, 10, None)
-    c.value = rt
-    sh.put(r, 11, NCOL, f"{pct * 100:.1f}%  ({n_counted}/{total})", font=_f(11, True, RED_DARK), align="right")
+    # แถบความคืบหน้า: ใช้ Data Bar ของ Excel (ไม่ใช้ rich text — openpyxl 3.1.2 บน Railway เขียน CellRichText แล้ว error)
+    bar = sh.put(r, 3, 10, pct, font=_f(10, True, RED_DARK), align="center", border=True, fmt="0.0%")
+    ws.conditional_formatting.add(
+        f"C{r}:J{r}",
+        DataBarRule(start_type="num", start_value=0, end_type="num", end_value=1, color=RED, showValue=True))
+    sh.put(r, 11, NCOL, f"({n_counted}/{total} รายการ)", font=_f(10, True, RED_DARK), align="right")
     r += 2
 
     # ── แยกตามหมวด ──
