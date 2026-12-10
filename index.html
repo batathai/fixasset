@@ -1032,6 +1032,7 @@ function saveSession() {
   localStorage.setItem('bata_session', JSON.stringify({
     user:S.user, branch:S.branch, branchName:S.branchName,
     sid:S.sid, token:S.token, log:S.log, scanned:[...S.scanned],
+    noQRList: noQRList,
     sessionClosed: sessionClosed, sessionStatus: S.sessionStatus
   }));
 }
@@ -1042,6 +1043,7 @@ function restoreSession() {
     S.user=d.user; S.branch=d.branch; S.branchName=d.branchName||d.branch;
     S.sid=d.sid; S.token=d.token; S.log=d.log||[]; S.scanned=new Set(d.scanned||[]);
     S.sessionStatus = d.sessionStatus || null;
+    noQRList = Array.isArray(d.noQRList) ? d.noQRList : [];
     if (d.sessionClosed) { sessionClosed = true; }
     document.getElementById('hinfo').textContent = d.user + ' · ' + (d.branchName||d.branch);
     document.getElementById('sum-branch').textContent = d.branchName||d.branch;
@@ -2245,6 +2247,7 @@ function openNoQR() {
   document.getElementById('noqr-location').value='';
   document.getElementById('noqr-photo-prev').style.display='none';
   document.getElementById('noqr-photo-ph').style.display='block';
+  const ni=document.getElementById('noqr-photo-input'); if (ni) ni.value='';   // กันรูปรายการก่อนหน้าค้างในช่องเลือกไฟล์
 }
 function closeNoQR() {
   document.getElementById('noqr-modal').classList.remove('show');
@@ -2257,14 +2260,45 @@ function prevNoQRPhoto(inp) {
     document.getElementById('noqr-photo-ph').style.display='none';
   }; fr.readAsDataURL(inp.files[0]);
 }
-function submitNoQR() {
+// FIX (2026-12-10): เดิม submitNoQR() แค่ push เข้า noQRList ในหน่วยความจำ — ไม่เคยส่งไป backend เลย
+// และ saveSession() ก็ไม่ได้เก็บ noQRList → HQ Dashboard ไม่เห็นอะไร และรายการหายทันทีที่รีโหลด/อัปเดตเวอร์ชัน
+// ทั้งที่ขึ้นข้อความ "Reported — HQ will print..." ตอนนี้ส่งผ่าน POST /unmatched (บันทึกลง unmatched_assets
+// เห็นในหน้า Unmatched ของ Dashboard; scanned_qr ขึ้นต้น NOQR- ใช้แยกจากรหัสที่สแกนไม่เจอ) พร้อมอัปโหลดรูปถ้ามี
+// และเก็บ noQRList ใน session กันหายตอนรีโหลด
+async function submitNoQR() {
   const name     = document.getElementById('noqr-name').value.trim();
   const serial   = document.getElementById('noqr-serial').value.trim();
   const location = document.getElementById('noqr-location').value.trim();
   if (!name) { toast('Please enter asset description'); return; }
+  if (!S.sid || !S.token) { toast('⚠️ ยังไม่ได้เชื่อมต่อ session — ส่งให้ HQ ไม่ได้ กรุณา login ใหม่'); return; }
+  if (pendingUpload) { toast('กำลัง Upload รูปอยู่ กรุณารอสักครู่'); return; }
+  const ts    = Date.now();
+  const qrKey = 'NOQR-' + ts;
+  const file  = document.getElementById('noqr-photo-input')?.files[0] || null;
+  let photoUrl = null;
+  if (file) {
+    pendingUpload = true;
+    showUploadOverlay(true);
+    speak(VOICE.uploading);
+    try {
+      photoUrl = await uploadToCloudinary(file, S.branch || 'unknown');
+    } catch (e) {
+      toast('⚠ Upload รูปล้มเหลว — ส่งข้อมูลโดยไม่มีรูป');
+    } finally {
+      pendingUpload = false;
+      showUploadOverlay(false);
+    }
+  }
   noQRList.push({
-    id:Date.now(), name_guess:name, serial_no:serial, location_note:location,
-    branch_id:S.branch, status:'need_label', qr_key:'NOQR-'+Date.now()
+    id:ts, name_guess:name, serial_no:serial, location_note:location,
+    branch_id:S.branch, status:'need_label', qr_key:qrKey, photo_url:photoUrl
+  });
+  // ส่งขึ้น backend (reliableSend มีคิวสำรองใน localStorage ถ้าเน็ตหลุดจะส่งซ้ำให้เอง)
+  await saveUnmatched(qrKey, {
+    serial_no: serial || null,
+    name: name,
+    remark: 'ไม่มีป้าย QR — ขอให้ HQ ออกป้าย' + (location ? ' · ตำแหน่ง: ' + location : ''),
+    photo_url: photoUrl
   });
   closeNoQR(); updateChecklist(); saveSession();
   speak(VOICE.noqr);   // 🔊 "แจ้งเอชคิวแล้ว"
@@ -2647,7 +2681,7 @@ function toast(m) {
 /* ── AUTO-UPDATE: เช็กเวอร์ชันหน้าเว็บ (กันเครื่องหน้างานค้างหน้าเก่าในแคช) ──
    ทุกครั้งที่ deploy ต้องแก้ APP_VERSION ในไฟล์ .html ทั้ง 3 ไฟล์ และ version.json ให้เป็นเลขเดียวกัน */
 (function () {
-  var APP_VERSION = '2026-12-10.2';
+  var APP_VERSION = '2026-12-10.3';
   var busy = false;
   function atLogin() { return !!document.getElementById('sl') && document.getElementById('sl').classList.contains('active'); }
   function go(v) {
