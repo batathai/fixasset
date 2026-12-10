@@ -369,6 +369,7 @@ body.in-app .screen{min-height:calc(100vh - 54px);}
 .mw .mw-t{flex:1;line-height:1.35;}
 .mw button{flex-shrink:0;min-height:36px;padding:6px 12px;border-radius:8px;border:1.5px solid currentColor;background:#fff;color:inherit;font-family:var(--sans);font-size:12px;font-weight:700;cursor:pointer;}
 .ring.unk{background:conic-gradient(#CBD0D8 calc(var(--p)*1%),#E8EAEE 0);}
+.sc-close.disabled,.sc-close:disabled{background:var(--gray5,#eceef1);border-color:var(--gray4);color:var(--gray3);cursor:not-allowed;opacity:1;}
 .sc-close.blocked,.btn-close-session.blocked{opacity:.5;cursor:not-allowed;border-color:var(--gray4);color:var(--gray3);}
 .sc-close-hint{font-size:11.5px;color:var(--amber);text-align:center;margin-bottom:-4px;}
 /* ---- กันแถบนำทางล่างบังเนื้อหา ---- */
@@ -1066,8 +1067,7 @@ window.addEventListener('load', async () => {
     updatePB(); renderList(); startAutoRefresh();
     // ทุกคนที่ login เข้าสาขาเดียวกัน ปิดงานได้เท่ากันหมด ไม่ต้องเช็ค role ตรงนี้
     if (sessionClosed) {
-      const closeBtn = document.getElementById('btn-close-sess');
-      if (closeBtn) { closeBtn.innerHTML = '✓ ปิดงานแล้ว — รอ HQ รับงาน'; closeBtn.classList.add('disabled'); closeBtn.disabled = true; }
+      applyClosedUI();
       const hint = document.getElementById('close-sess-hint');
       if (hint) hint.textContent = 'ส่งงานให้ HQ แล้ว กรุณารอการยืนยัน';
       renderHQStatusBanner('pending_review');
@@ -2450,6 +2450,19 @@ async function buildCloseReport() {
   window.print();
 }
 
+// ปิดงานแล้ว: ทำให้ปุ่มปิดงานทุกตัว (หน้าแรก + หน้า Summary) เป็นสีเทาและกดไม่ได้
+function applyClosedUI() {
+  document.querySelectorAll('.js-close-btn').forEach(b => {
+    b.disabled = true; b.classList.add('disabled'); b.classList.remove('blocked');
+    if (b.classList.contains('sc-close')) {
+      const svg = b.querySelector('svg');
+      b.textContent = ' ✓ ปิดการตรวจนับแล้ว';
+      if (svg) b.insertBefore(svg, b.firstChild);
+    } else {
+      b.innerHTML = '✓ ปิดการตรวจนับแล้ว';
+    }
+  });
+}
 async function doCloseSession() {
   const btn = document.getElementById('confirm-close-btn');
   btn.textContent = 'กำลังปิดงาน...'; btn.disabled = true;
@@ -2472,12 +2485,7 @@ async function doCloseSession() {
     closeCloseModal();
 
     // อัปเดต UI ปุ่มปิดงาน
-    const closeBtn = document.getElementById('btn-close-sess');
-    if (closeBtn) {
-      closeBtn.innerHTML = '✓ ปิดงานแล้ว — รอ HQ รับงาน';
-      closeBtn.classList.add('disabled');
-      closeBtn.disabled = true;
-    }
+    applyClosedUI();
     const hint = document.getElementById('close-sess-hint');
     if (hint) hint.textContent = 'ส่งงานให้ HQ แล้ว กรุณารอการยืนยัน';
 
@@ -2706,7 +2714,7 @@ function toast(m) {
 /* ── AUTO-UPDATE: เช็กเวอร์ชันหน้าเว็บ (กันเครื่องหน้างานค้างหน้าเก่าในแคช) ──
    ทุกครั้งที่ deploy ต้องแก้ APP_VERSION ในไฟล์ .html ทั้ง 3 ไฟล์ และ version.json ให้เป็นเลขเดียวกัน */
 (function () {
-  var APP_VERSION = '2026-12-10.7';
+  var APP_VERSION = '2026-12-10.8';
   var busy = false;
   function atLogin() { return !!document.getElementById('sl') && document.getElementById('sl').classList.contains('active'); }
   function go(v) {
