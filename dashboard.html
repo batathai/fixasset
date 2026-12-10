@@ -1008,7 +1008,7 @@
             <button class="import-btn" onclick="toggleExportMenu('overviewExportMenu')">⬇ Export ▾</button>
             <div class="export-menu" id="overviewExportMenu">
               <button onclick="exportOverviewCSV()">Export CSV</button>
-              <button onclick="exportOverviewExcel()">Export Excel</button>
+              <button onclick="exportOverviewExcel()">Export Excel (รายงานสาขา)</button>
               <button onclick="printCurrentView()">Print / Save as PDF</button>
             </div>
           </div>
@@ -1673,7 +1673,48 @@ function exportOverviewCSV(){
   downloadFile('overview-' + currentStore + '-' + todayStamp() + '.csv', meta + toCSV(headers, rows), 'text/csv;charset=utf-8;');
   showToast('Export CSV สำเร็จ (' + rows.length + ' รายการ)');
 }
+// 2026-12-10: Export Excel ของสาขา Store = รายงาน Bata 2 ชีต (สรุปสาขา + รายละเอียดการนับ) — ส่งข้อมูล "ทั้งสาขา"
+// ไม่สนตัวกรองบนหน้าจอ (ตัวกรองยังใช้กับ Export CSV) backend: POST /hq/export/branch-audit (branch_audit_export.py)
+async function exportBranchAuditExcel(){
+  var items = assetsByStore[currentStore] || [];
+  var rounds = sessionsByBranch[currentStore] || [];
+  var latest = rounds.length ? rounds[rounds.length - 1] : null;
+  showToast('กำลังสร้างรายงาน Excel...');
+  try{
+    await loadUnmatched();
+    var extras = unmatchedItems.filter(function(i){
+      return i.branch_id === currentStore && i.status !== 'rejected' && !i.exists_in_master;
+    }).map(function(i){
+      var isNoQR = String(i.scanned_qr || '').indexOf('NOQR-') === 0;
+      return { kind: isNoQR ? 'noqr' : 'extra', qr: i.scanned_qr || '', name: i.name_guess || '', serial: i.serial_no || '',
+               remark: i.remark || '', scanned_at: formatDateShort(i.scanned_at) };
+    });
+    var rows = items.map(function(a){
+      return { code: a.barcode, name: a.name, serial: a.serial || '', location: a.location || '',
+               qty: (a.qty != null ? a.qty : 1),
+               counted: (a.status === 'pending' ? null : (a.scannedQty != null ? a.scannedQty : 1)),
+               status: a.status, last_scan: formatDateShort(a.lastScan), auto: !!a.autoFrom, auto_count: a.autoCount || 0 };
+    });
+    var fname = 'branch-audit-' + currentStore + '-' + todayStamp() + '.xlsx';
+    await apiFetchDownload('/hq/export/branch-audit', {
+      method: 'POST',
+      body: JSON.stringify({
+        branch_label: currentOverviewBranchLabel(),
+        round_label: cycleLabelFor(currentStore),
+        session_status: latest ? latest.status : '',
+        filename: fname, rows: rows, extras: extras
+      })
+    }, fname);
+    showToast('Export Excel สำเร็จ (' + rows.length + ' รายการ + เพิ่ม ' + extras.length + ')');
+  } catch(e){
+    showToast('Export Excel ไม่สำเร็จ: ' + e.message + ' — ลอง Export CSV แทนได้');
+  }
+}
 async function exportOverviewExcel(){
+  if(OFFICE_VIEW_CODES.indexOf(currentStore) === -1 && (assetsByStore[currentStore] || []).length){
+    closeAllExportMenus();
+    return exportBranchAuditExcel();
+  }
   closeAllExportMenus();
   var rows = overviewExportRows();
   var headers = overviewExportHeaders();
@@ -4931,7 +4972,7 @@ function toggleSidebar(force){
 /* ── AUTO-UPDATE: เช็กเวอร์ชันหน้าเว็บ (กันเครื่องหน้างานค้างหน้าเก่าในแคช) ──
    ทุกครั้งที่ deploy ต้องแก้ APP_VERSION ในไฟล์ .html ทั้ง 3 ไฟล์ และ version.json ให้เป็นเลขเดียวกัน */
 (function () {
-  var APP_VERSION = '2026-12-10.9';
+  var APP_VERSION = '2026-12-10.10';
   var busy = false;
   function atLogin() { return (function(){var o=document.getElementById('loginOverlay');return !!o && getComputedStyle(o).display!=='none';})(); }
   function go(v) {

@@ -1922,3 +1922,6 @@ def health(db=Depends(get_db)):
 
 import wh_import
 wh_import.register(app, get_db, get_current_user)
+
+import branch_audit_export
+branch_audit_export.register(app, get_current_user)
