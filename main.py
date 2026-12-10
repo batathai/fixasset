@@ -808,6 +808,17 @@ def hq_delete_employee_holding(holding_id: int, restore_previous: bool = False, 
 def create_session(req: SessionCreate, db=Depends(get_db), user=Depends(get_current_user)):
     cur = db.cursor()
     name = req.name or f"Audit {req.branch_id} {req.audit_date}"
+    # 2026-12-10: วันนั้นสาขาปิดงานแล้ว (มี session done และไม่มี session ที่ยังเปิดอยู่) → ห้ามสร้าง session ใหม่ตอน login
+    # คืน session ที่ปิดแล้วพร้อม closed=True ให้เครื่องสแกนล็อกหน้าจอ (ดูอย่างเดียว) — ถ้าจะสแกนต่อ HQ ต้องสั่ง
+    # "เปิดรอบตรวจใหม่" ผ่าน PATCH /hq/sessions/{id}/reopen ส่วนวันถัดไป (audit_date ใหม่) จะสร้างรอบใหม่ให้เองตามปกติ
+    cur.execute("SELECT 1 FROM audit_sessions WHERE branch_id = %s AND audit_date = %s AND status != 'done' LIMIT 1",
+                (req.branch_id, req.audit_date))
+    if not cur.fetchone():
+        cur.execute("SELECT id FROM audit_sessions WHERE branch_id = %s AND audit_date = %s AND status = 'done' ORDER BY id DESC LIMIT 1",
+                    (req.branch_id, req.audit_date))
+        done = cur.fetchone()
+        if done:
+            return {"session_id": done["id"], "reused": True, "closed": True, "status": "done"}
     # FIX (race condition): เดิมเช็คด้วย SELECT ก่อนแล้วค่อย INSERT แยกกัน 2 query
     # ถ้า Audit A กับ B login พร้อมกันเป๊ะๆ ทั้งคู่ SELECT ไม่เจอ session เดิมพร้อมกันได้
     # แล้ว INSERT ซ้ำกันทั้งคู่ -> ได้ session คนละอัน ทั้งที่ควรเป็น session เดียวกัน
@@ -829,6 +840,36 @@ def create_session(req: SessionCreate, db=Depends(get_db), user=Depends(get_curr
     existing = cur.fetchone()
     db.commit()
     return {"session_id": existing["id"], "reused": True}
+
+class SessionReopenRequest(BaseModel):
+    reason: str
+
+@app.patch("/hq/sessions/{session_id}/reopen")
+def hq_reopen_session(session_id: int, req: SessionReopenRequest, db=Depends(get_db), user=Depends(get_current_user)):
+    """HQ เปิดรอบตรวจที่ปิดแล้วกลับมาสแกนต่อ (session เดิม ผลสแกนเดิมอยู่ครบ) — ต้องระบุเหตุผล และบันทึกลง session_reopen_logs
+    (ต้องรัน migration_session_reopen_log.sql ใน Neon ก่อน)"""
+    if user["role"] != "hq_admin":
+        raise HTTPException(status_code=403, detail="HQ admin only")
+    reason = (req.reason or "").strip()
+    if len(reason) < 3:
+        raise HTTPException(status_code=400, detail="กรุณาระบุเหตุผลที่เปิดรอบตรวจใหม่")
+    cur = db.cursor()
+    cur.execute("SELECT id, branch_id, audit_date, status FROM audit_sessions WHERE id = %s", (session_id,))
+    s = cur.fetchone()
+    if not s:
+        raise HTTPException(status_code=404, detail="Session not found")
+    if s["status"] != "done":
+        raise HTTPException(status_code=409, detail="Session นี้ยังไม่ได้ปิดงาน")
+    cur.execute("SELECT id FROM audit_sessions WHERE branch_id = %s AND audit_date = %s AND status != 'done' LIMIT 1",
+                (s["branch_id"], s["audit_date"]))
+    if cur.fetchone():
+        raise HTTPException(status_code=409, detail="สาขานี้มี session อื่นที่เปิดอยู่ในวันเดียวกันแล้ว")
+    cur.execute("UPDATE audit_sessions SET status='on_process', closed_at=NULL WHERE id = %s", (session_id,))
+    cur.execute("""INSERT INTO session_reopen_logs (session_id, branch_id, reopened_by, reason)
+                   VALUES (%s,%s,%s,%s)""",
+                (session_id, s["branch_id"], user.get("employee_id") or user.get("full_name") or str(user.get("user_id")), reason))
+    db.commit()
+    return {"ok": True, "session_id": session_id}
 
 @app.get("/sessions/{session_id}/progress")
 def session_progress(session_id: int, db=Depends(get_db), user=Depends(get_current_user)):

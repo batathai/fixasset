@@ -16,6 +16,8 @@ branch_audit_export.py — Export Excel "รายงานผลตรวจน
 - แถวที่ auto=true คือแถวที่ถูกตัด (verify) อัตโนมัติจากรายการที่ระบุจำนวนหลายชิ้น (นับเป็น 1 ชิ้น/แถว)
 """
 import io
+import logging
+import re
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
@@ -491,7 +493,25 @@ def d_rows(req: BranchAuditExportRequest):
     return req.rows
 
 
+_ILLEGAL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
+
+
+def _clean(v):
+    """ตัดอักขระควบคุมที่ Excel (openpyxl) ไม่ยอมรับ — Serial/ชื่อที่มาจากเครื่องสแกนอาจมีอักขระแปลกปน"""
+    if isinstance(v, str):
+        return _ILLEGAL.sub("", v)
+    return v
+
+
+def _clean_req(req: BranchAuditExportRequest) -> None:
+    req.branch_label = _clean(req.branch_label)
+    req.round_label = _clean(req.round_label)
+    req.rows = [{k: _clean(v) for k, v in r.items()} for r in req.rows]
+    req.extras = [{k: _clean(v) for k, v in e.items()} for e in req.extras]
+
+
 def build_workbook(req: BranchAuditExportRequest, exported_by: str) -> io.BytesIO:
+    _clean_req(req)
     d = _compute(req)
     wb = Workbook()
     _build_summary(wb, req, d, exported_by)
@@ -509,7 +529,12 @@ def register(app, get_current_user):
             raise HTTPException(status_code=403, detail="HQ admin only")
         if not req.rows:
             raise HTTPException(status_code=400, detail="ไม่มีข้อมูลรายการของสาขา")
-        buf = build_workbook(req, exported_by=user.get("employee_id") or user.get("full_name") or "—")
+        try:
+            buf = build_workbook(req, exported_by=user.get("employee_id") or user.get("full_name") or "—")
+        except Exception as e:
+            # คืนเป็น HTTPException (มี CORS header) แทน unhandled 500 — ไม่งั้นเบราว์เซอร์ขึ้นแค่ "Failed to fetch/CORS" ดูสาเหตุไม่ได้
+            logging.exception("branch audit export failed")
+            raise HTTPException(status_code=500, detail=f"สร้างไฟล์ไม่สำเร็จ: {type(e).__name__}: {e}")
         fname = (req.filename or "branch-audit.xlsx").replace('"', "")
         return StreamingResponse(
             buf,

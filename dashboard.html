@@ -972,6 +972,7 @@
           <div class="summary-top">
             <p class="summary-store" id="sumStoreName">Central Rama 2</p>
             <span class="summary-cycle" id="sumCycle">Audit cycle: Q3 2026</span>
+            <button id="reopenBtn" onclick="reopenCurrentStore()" style="display:none;margin-left:10px;border:1px solid #AB0D27;background:#fff;color:#AB0D27;border-radius:999px;padding:5px 14px;font-weight:600;font-size:12.5px;cursor:pointer;" title="เปิดรอบตรวจที่ปิดแล้วให้สาขาสแกนต่อ (เฉพาะ HQ)">🔓 เปิดรอบตรวจใหม่</button>
           </div>
           <div id="deptFilterWrap" style="display:none;margin-bottom:18px;">
             <p class="dept-filter-title">ดูตามแผนก (Office)</p>
@@ -2559,6 +2560,7 @@ function renderSummary(){
   document.getElementById('sumCaption').textContent = pct + '% complete';
   document.getElementById('sumRemainCaption').textContent = remaining.toLocaleString() + ' assets remaining';
   document.getElementById('sumCycle').textContent = cycleLabelFor(s.name);
+  renderReopenBtn();
   renderStoreExtrasStrip();
   loadUnmatched().then(renderStoreExtrasStrip);   // โหลดล่าสุดทุกครั้งที่เปิดสาขา (รายการ "ไม่มี QR" ที่เพิ่งส่งมาจะได้ขึ้นทันที)
   renderDeptFilterChips();
@@ -4545,6 +4547,32 @@ function populateUnmatchedDeptFilter(){
 }
 // เรียกจากการ์ด Summary ของ Overview (ปุ่ม "ดูรายการที่ไม่พบใน Master ในแผนกนี้") เพื่อกระโดดมาที่
 // หน้านี้พร้อม filter แผนกเดิมไว้ให้เลย ไม่ต้องมาเลือกใหม่เอง
+// ปุ่ม "เปิดรอบตรวจใหม่" — โชว์เฉพาะสาขา Store ที่ session ล่าสุดปิดงานแล้ว (HQ สั่งให้สาขาสแกนต่อใน session เดิม)
+function latestSessionOf(code){
+  var rounds = sessionsByBranch[code] || [];
+  return rounds.length ? rounds[rounds.length - 1] : null;
+}
+function renderReopenBtn(){
+  var b = document.getElementById('reopenBtn');
+  if(!b) return;
+  var ls = latestSessionOf(currentStore);
+  b.style.display = (OFFICE_VIEW_CODES.indexOf(currentStore) === -1 && ls && ls.status === 'done') ? 'inline-block' : 'none';
+}
+async function reopenCurrentStore(){
+  var ls = latestSessionOf(currentStore);
+  if(!ls || ls.status !== 'done'){ showToast('สาขานี้ยังไม่ได้ปิดงาน'); return; }
+  var reason = window.prompt('เปิดรอบตรวจ ' + currentOverviewBranchLabel() + ' ให้สาขาสแกนต่อ\n(ผลสแกนเดิมอยู่ครบ — ระบบจะบันทึกว่าใครเปิดและเพราะอะไร)\n\nระบุเหตุผล:', '');
+  if(reason === null) return;
+  reason = reason.trim();
+  if(reason.length < 3){ showToast('กรุณาระบุเหตุผล'); return; }
+  try{
+    await apiFetch('/hq/sessions/' + (ls.session_id || ls.id) + '/reopen', { method: 'PATCH', body: JSON.stringify({ reason: reason }) });
+    showToast('เปิดรอบตรวจแล้ว — สาขาสแกนต่อได้');
+    await loadRealData();
+  } catch(e){
+    showToast('เปิดรอบตรวจไม่สำเร็จ: ' + e.message);
+  }
+}
 // แถบใต้ความคืบหน้าของสาขา Store: จำนวนรายการ "ไม่มี QR" และ "เพิ่มนอก Master" ของสาขานี้ (ที่ยังไม่ถูก reject)
 function storeUnmatchedOf(code){
   return unmatchedItems.filter(function(i){ return i.branch_id === code && i.status !== 'rejected' && !i.exists_in_master; });
@@ -5004,7 +5032,7 @@ function toggleSidebar(force){
 /* ── AUTO-UPDATE: เช็กเวอร์ชันหน้าเว็บ (กันเครื่องหน้างานค้างหน้าเก่าในแคช) ──
    ทุกครั้งที่ deploy ต้องแก้ APP_VERSION ในไฟล์ .html ทั้ง 3 ไฟล์ และ version.json ให้เป็นเลขเดียวกัน */
 (function () {
-  var APP_VERSION = '2026-12-10.11';
+  var APP_VERSION = '2026-12-10.12';
   var busy = false;
   function atLogin() { return (function(){var o=document.getElementById('loginOverlay');return !!o && getComputedStyle(o).display!=='none';})(); }
   function go(v) {

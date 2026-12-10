@@ -1235,6 +1235,7 @@ async function flushQueue() {
 
 // ── SCAN ─────────────────────────────────────────────────────
 async function scan(raw) {
+  if (sessionClosed) { toast('🔒 ปิดการตรวจนับแล้ว — สแกนไม่ได้ ติดต่อ HQ หากต้องการเปิดรอบตรวจใหม่'); return; }
   const key  = correctScanValue(raw.replace(/\s/g,'').toUpperCase());
   const area = document.getElementById('ra');
   area.style.display = 'block';
@@ -2054,6 +2055,8 @@ async function startSession(retriesLeft = 3) {
     if (!res.ok) throw new Error('session create failed: ' + res.status);
     const d = await res.json();
     S.sid = d.session_id;
+    if (d.closed) { sessionClosed = true; S.sessionStatus = 'done'; applyClosedUI(); }
+    else if (sessionClosed) { sessionClosed = false; S.sessionStatus = null; applyOpenUI(); }
     document.getElementById('conn-warn')?.remove();
   } catch(e) {
     if (retriesLeft > 0) {
@@ -2173,6 +2176,7 @@ async function syncProgressFromDB() {
     dbLog.forEach(dl => { if(!S.log.find(l=>l.k===dl.k)) S.log.push(dl); });
     SYNC.ok = true; SYNC.at = Date.now(); MASTER.auth = false;
     await syncNoQRFromDB();
+    await syncSessionStatus();
     const el=document.getElementById('cl-sync-status');
     if(el) el.textContent='synced '+hhmm(SYNC.at);
     updateChecklist(); renderList();
@@ -2283,6 +2287,7 @@ function toggleChecklist() {
 
 // ── NO QR MODAL ──────────────────────────────────────────────
 function openNoQR() {
+  if (sessionClosed) { toast('🔒 ปิดการตรวจนับแล้ว — ติดต่อ HQ หากต้องการเปิดรอบตรวจใหม่'); return; }
   document.getElementById('noqr-modal').classList.add('show');
   document.getElementById('noqr-name').value='';
   document.getElementById('noqr-serial').value='';
@@ -2471,9 +2476,11 @@ async function buildCloseReport() {
   window.print();
 }
 
-// ปิดงานแล้ว: ทำให้ปุ่มปิดงานทุกตัว (หน้าแรก + หน้า Summary) เป็นสีเทาและกดไม่ได้
+// ปิดงานแล้ว: ล็อกหน้าสแกน (ดูอย่างเดียว) — ปุ่มปิดงานเป็นสีเทา, ปุ่มสแกน/ไม่มีรหัสกดไม่ได้, ช่องสแกนปิด
+const LOCK_SEL = '#mc, .sc-search, .sc-btn, .sc-act';
 function applyClosedUI() {
   document.querySelectorAll('.js-close-btn').forEach(b => {
+    if (b.dataset.orig === undefined) b.dataset.orig = b.innerHTML;
     b.disabled = true; b.classList.add('disabled'); b.classList.remove('blocked');
     if (b.classList.contains('sc-close')) {
       const svg = b.querySelector('svg');
@@ -2483,6 +2490,46 @@ function applyClosedUI() {
       b.innerHTML = '✓ ปิดการตรวจนับแล้ว';
     }
   });
+  document.querySelectorAll(LOCK_SEL).forEach(el => {
+    el.disabled = true; el.classList.add('locked');
+    el.style.opacity = '.45'; el.style.pointerEvents = 'none';
+  });
+  const mc = document.getElementById('mc');
+  if (mc) mc.placeholder = '🔒 ปิดการตรวจนับแล้ว';
+  const hint = document.getElementById('close-sess-hint');
+  if (hint) hint.textContent = 'ปิดการตรวจนับแล้ว — ดูผลได้อย่างเดียว ติดต่อ HQ หากต้องการเปิดรอบตรวจใหม่';
+}
+// HQ เปิดรอบตรวจกลับมา: คืนปุ่ม/ช่องสแกนให้ใช้งานได้
+function applyOpenUI() {
+  document.querySelectorAll('.js-close-btn').forEach(b => {
+    if (b.dataset.orig !== undefined) { b.innerHTML = b.dataset.orig; delete b.dataset.orig; }
+    b.disabled = false; b.classList.remove('disabled');
+  });
+  document.querySelectorAll(LOCK_SEL).forEach(el => {
+    el.disabled = false; el.classList.remove('locked');
+    el.style.opacity = ''; el.style.pointerEvents = '';
+  });
+  const mc = document.getElementById('mc');
+  if (mc) mc.placeholder = 'สแกน Barcode / QR หรือพิมพ์รหัส';
+  const banner = document.getElementById('hq-status-banner');
+  if (banner) { banner.style.display = 'none'; banner.innerHTML = ''; }
+  const hint = document.getElementById('close-sess-hint');
+  if (hint) hint.textContent = '';
+}
+// ตรวจสถานะ session จากเซิร์ฟเวอร์ (ทุกครั้งที่ซิงก์): HQ ปิด/เปิดรอบแล้วเครื่องสแกนต้องตามทัน
+async function syncSessionStatus() {
+  if (!S.sid || !S.token) return;
+  try {
+    const res = await fetch(API+'/sessions/'+S.sid+'/progress', {headers:{'Authorization':'Bearer '+S.token}});
+    if (!res.ok) return;
+    const st = (await res.json()).status;
+    if (st === 'done' && !sessionClosed) {
+      sessionClosed = true; S.sessionStatus = 'done'; applyClosedUI(); renderHQStatusBanner('pending_review'); saveSession();
+    } else if (st && st !== 'done' && sessionClosed) {
+      sessionClosed = false; S.sessionStatus = st; applyOpenUI(); saveSession();
+      toast('🔓 HQ เปิดรอบตรวจให้สแกนต่อแล้ว');
+    }
+  } catch(e) { /* ไม่ fatal */ }
 }
 async function doCloseSession() {
   const btn = document.getElementById('confirm-close-btn');
@@ -2735,7 +2782,7 @@ function toast(m) {
 /* ── AUTO-UPDATE: เช็กเวอร์ชันหน้าเว็บ (กันเครื่องหน้างานค้างหน้าเก่าในแคช) ──
    ทุกครั้งที่ deploy ต้องแก้ APP_VERSION ในไฟล์ .html ทั้ง 3 ไฟล์ และ version.json ให้เป็นเลขเดียวกัน */
 (function () {
-  var APP_VERSION = '2026-12-10.11';
+  var APP_VERSION = '2026-12-10.12';
   var busy = false;
   function atLogin() { return !!document.getElementById('sl') && document.getElementById('sl').classList.contains('active'); }
   function go(v) {
