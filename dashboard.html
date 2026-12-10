@@ -2136,6 +2136,15 @@ async function loadRealData(){
       if(!sessionsByBranch[bid]) sessionsByBranch[bid] = [];
       sessionsByBranch[bid].push(s);
     });
+    // FIX: login หลังปิดงานจะสร้าง session ใหม่ที่ว่างเปล่า (status open, ไม่มีผลสแกน) ในวันเดียวกับรอบที่ปิดแล้ว
+    // ทำให้ session ล่าสุดไม่ใช่ 'done' และสาขาที่ตรวจเสร็จแล้วถูกแสดงเป็นยังไม่เสร็จ -> ตัด session ว่างแบบนี้ออกก่อนจัดกลุ่ม
+    Object.keys(sessionsByBranch).forEach(function(bid){
+      var list = sessionsByBranch[bid];
+      sessionsByBranch[bid] = list.filter(function(x){
+        if(x.status === 'done' || Number(x.scanned_count) > 0) return true;
+        return !list.some(function(d){ return d !== x && d.status === 'done' && d.audit_date === x.audit_date; });
+      });
+    });
     Object.keys(sessionsByBranch).forEach(function(bid){
       sessionsByBranch[bid].sort(function(a,b){ return (a.audit_date||'').localeCompare(b.audit_date||''); });
     });
@@ -4922,7 +4931,7 @@ function toggleSidebar(force){
 /* ── AUTO-UPDATE: เช็กเวอร์ชันหน้าเว็บ (กันเครื่องหน้างานค้างหน้าเก่าในแคช) ──
    ทุกครั้งที่ deploy ต้องแก้ APP_VERSION ในไฟล์ .html ทั้ง 3 ไฟล์ และ version.json ให้เป็นเลขเดียวกัน */
 (function () {
-  var APP_VERSION = '2026-12-10.8';
+  var APP_VERSION = '2026-12-10.9';
   var busy = false;
   function atLogin() { return (function(){var o=document.getElementById('loginOverlay');return !!o && getComputedStyle(o).display!=='none';})(); }
   function go(v) {
