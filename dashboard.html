@@ -1218,10 +1218,8 @@
           <div class="emp-exp-wrap" id="empExpWrap">
             <button class="as-refresh" id="empExpBtn" onclick="toggleEmpExportMenu(event)" aria-haspopup="true" aria-expanded="false">⬇ Export ▾</button>
             <div class="emp-exp-menu" id="empExpMenu" role="menu">
-              <button role="menuitem" onclick="exportEmployees('xlsx','all')">Excel (.xlsx) — พนักงานทั้งหมด</button>
-              <button role="menuitem" onclick="exportEmployees('xlsx','filtered')">Excel (.xlsx) — ตามตัวกรองที่แสดงอยู่</button>
-              <button role="menuitem" onclick="exportEmployees('csv','all')">CSV — พนักงานทั้งหมด</button>
-              <button role="menuitem" onclick="exportEmployees('csv','filtered')">CSV — ตามตัวกรองที่แสดงอยู่</button>
+              <button role="menuitem" onclick="exportEmployees('all')">Excel (.xlsx) — พนักงานทั้งหมด</button>
+              <button role="menuitem" onclick="exportEmployees('filtered')">Excel (.xlsx) — ตามตัวกรองที่แสดงอยู่</button>
             </div>
           </div>
           <button class="import-btn" onclick="openImportChooser()">⬆ Import</button>
@@ -4125,7 +4123,7 @@ document.addEventListener('click', function(ev){
 function _empDevStatusText(c){
   return !c.ok ? 'ไม่พบ Asset' : c.age === 'over' ? 'เกิน 5 ปี' : c.age === 'soon' ? 'ครบ 5 ปีในปีนี้' : 'ปกติ';
 }
-function exportEmployees(fmt, scope){
+function exportEmployees(scope){
   document.getElementById('empExpMenu').classList.remove('show');
   document.getElementById('empExpBtn').setAttribute('aria-expanded', 'false');
   if(!employees.length){ showToast('ยังไม่มีข้อมูลพนักงานให้ Export'); return; }
@@ -4159,21 +4157,6 @@ function exportEmployees(fmt, scope){
     });
   });
   var base = 'Employee_Assets_' + (scope === 'filtered' ? 'filtered_' : 'all_') + stamp;
-  if(fmt === 'csv'){
-    // CSV ไฟล์เดียว: ใช้รูปแบบ 1 แถว = อุปกรณ์ 1 ชิ้น (พนักงานที่ไม่มีอุปกรณ์ขึ้นแถวเดียวช่องอุปกรณ์ว่าง)
-    var csvRows = [];
-    list.forEach(function(e){
-      var mine = (chipData.chips[e.employee_id] || []).filter(pickDev);
-      var base0 = [e.employee_id, e.full_name, e.position || '', empDeptCode(e), e.is_active !== false ? 'ใช้งาน' : 'ปิดใช้งาน'];
-      if(!mine.length){ csvRows.push(base0.concat(['', '', '', '', ''])); return; }
-      mine.forEach(function(c){ csvRows.push(base0.concat([c.type, c.model, c.sn, c.code, _empDevStatusText(c)])); });
-    });
-    downloadFile(base + '.csv',
-      toCSV(['Employee ID', 'ชื่อ', 'ตำแหน่ง', 'แผนก', 'สถานะพนักงาน', 'ชนิดอุปกรณ์', 'รุ่น', 'Serial No.', 'Asset Code', 'สถานะอุปกรณ์'], csvRows),
-      'text/csv;charset=utf-8');
-    showToast('Export CSV แล้ว (' + list.length.toLocaleString() + ' คน)');
-    return;
-  }
   // ไฟล์ Excel แบบมีสไตล์ (ExcelJS) — ถ้าโหลด library ไม่ได้ ถอยไปใช้ไฟล์ธรรมดา (SheetJS)
   showToast('กำลังสร้างไฟล์ Excel…');
   exportEmployeesStyledXlsx({ list: list, chipData: chipData, types: types, pickDev: pickDev, base: base, scope: scope, devRows: devRows })
@@ -5354,7 +5337,7 @@ function toggleSidebar(force){
 /* ── AUTO-UPDATE: เช็กเวอร์ชันหน้าเว็บ (กันเครื่องหน้างานค้างหน้าเก่าในแคช) ──
    ทุกครั้งที่ deploy ต้องแก้ APP_VERSION ในไฟล์ .html ทั้ง 3 ไฟล์ และ version.json ให้เป็นเลขเดียวกัน */
 (function () {
-  var APP_VERSION = '2026-12-11.2';
+  var APP_VERSION = '2026-12-11.3';
   var busy = false;
   function atLogin() { return (function(){var o=document.getElementById('loginOverlay');return !!o && getComputedStyle(o).display!=='none';})(); }
   function go(v) {
