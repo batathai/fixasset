@@ -4174,6 +4174,15 @@ function exportEmployees(fmt, scope){
     showToast('Export CSV แล้ว (' + list.length.toLocaleString() + ' คน)');
     return;
   }
+  // ไฟล์ Excel แบบมีสไตล์ (ExcelJS) — ถ้าโหลด library ไม่ได้ ถอยไปใช้ไฟล์ธรรมดา (SheetJS)
+  showToast('กำลังสร้างไฟล์ Excel…');
+  exportEmployeesStyledXlsx({ list: list, chipData: chipData, types: types, pickDev: pickDev, base: base, scope: scope, devRows: devRows })
+    .catch(function(err){
+      console.error('styled export failed', err);
+      exportEmployeesPlainXlsx(gridHead, gridRows, devHead, devRows, types, base, list.length);
+    });
+}
+function exportEmployeesPlainXlsx(gridHead, gridRows, devHead, devRows, types, base, nList){
   if(typeof XLSX === 'undefined'){ showToast('โหลด Excel library ไม่สำเร็จ (อาจไม่มีอินเทอร์เน็ต) — ลอง Export CSV แทน'); return; }
   var wb = XLSX.utils.book_new();
   var ws1 = XLSX.utils.aoa_to_sheet([gridHead].concat(gridRows));
@@ -4183,7 +4192,224 @@ function exportEmployees(fmt, scope){
   XLSX.utils.book_append_sheet(wb, ws1, 'พนักงาน');
   XLSX.utils.book_append_sheet(wb, ws2, 'รายการอุปกรณ์');
   XLSX.writeFile(wb, base + '.xlsx');
-  showToast('Export Excel แล้ว (' + list.length.toLocaleString() + ' คน · ' + devRows.length.toLocaleString() + ' อุปกรณ์)');
+  showToast('Export Excel แล้ว (' + nList.toLocaleString() + ' คน · ' + devRows.length.toLocaleString() + ' อุปกรณ์)');
+}
+
+// ── Excel แบบฟอร์ม Bata (ขาว-แดง) ด้วย ExcelJS (โหลดเมื่อกด Export ครั้งแรก) ─────────────
+var _exceljsPromise = null;
+function loadExcelJS(){
+  if(window.ExcelJS) return Promise.resolve(window.ExcelJS);
+  if(_exceljsPromise) return _exceljsPromise;
+  _exceljsPromise = new Promise(function(res, rej){
+    var sc = document.createElement('script');
+    sc.src = 'https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js';
+    sc.onload = function(){ window.ExcelJS ? res(window.ExcelJS) : rej(new Error('ExcelJS missing')); };
+    sc.onerror = function(){ _exceljsPromise = null; rej(new Error('โหลด ExcelJS ไม่สำเร็จ')); };
+    document.head.appendChild(sc);
+  });
+  return _exceljsPromise;
+}
+var BX = {
+  red:'FFD5001C', dark:'FFA80015', tint:'FFFFF1F2', grey:'FFF5F6F9', line:'FFE3E6EC', ink:'FF1F2430', mute:'FF6B7280', white:'FFFFFFFF',
+  st:{ ok:{fg:'FF17753A', bg:'FFE6F4EA'}, soon:{fg:'FFB0560F', bg:'FFFFF1E0'}, over:{fg:'FF6B2FB3', bg:'FFF0E8FA'}, no:{fg:'FFD5001C', bg:'FFFFE9EB'} }
+};
+function _bxKind(c){ return !c.ok ? 'no' : (c.age === 'over' ? 'over' : c.age === 'soon' ? 'soon' : 'ok'); }
+function _bxFill(argb){ return { type:'pattern', pattern:'solid', fgColor:{ argb: argb } }; }
+function _bxBorder(){ var b = { style:'thin', color:{ argb: BX.line } }; return { top:b, left:b, bottom:b, right:b }; }
+function _bxLetter(n){ var s = ''; while(n > 0){ var m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); } return s; }
+// แถบหัวรายงานสีแดง + โลโก้ Bata ขาว (แถว 1-3)
+function _bxBand(wb, ws, ncols, logoId, logoCols, title, subtitle){
+  ws.getRow(1).height = 36; ws.getRow(2).height = 20; ws.getRow(3).height = 4;
+  for(var c = 1; c <= ncols; c++){
+    ws.getCell(1, c).fill = _bxFill(BX.red);
+    ws.getCell(2, c).fill = _bxFill(BX.red);
+    ws.getCell(3, c).fill = _bxFill(BX.dark);
+  }
+  var tc = logoCols + 1, last = _bxLetter(ncols), first = _bxLetter(tc);
+  ws.mergeCells(first + '1:' + last + '1');
+  ws.mergeCells(first + '2:' + last + '2');
+  var t = ws.getCell(1, tc);
+  t.value = title; t.font = { name:'Tahoma', size:17, bold:true, color:{ argb: BX.white } };
+  t.alignment = { vertical:'middle', horizontal:'left', indent:1 };
+  var u = ws.getCell(2, tc);
+  u.value = subtitle; u.font = { name:'Tahoma', size:10, color:{ argb:'FFFFE3E6' } };
+  u.alignment = { vertical:'top', horizontal:'left', indent:1 };
+  if(logoId != null) ws.addImage(logoId, { tl:{ col:0.2, row:0.28 }, ext:{ width:132, height:33 } });
+}
+function _bxHeaderRow(ws, rowNo, heads){
+  var r = ws.getRow(rowNo); r.height = 32;
+  heads.forEach(function(h, i){
+    var c = r.getCell(i + 1);
+    c.value = h; c.fill = _bxFill(BX.red);
+    c.font = { name:'Tahoma', size:10.5, bold:true, color:{ argb: BX.white } };
+    c.alignment = { vertical:'middle', horizontal:'center', wrapText:true };
+    c.border = { top:{style:'thin',color:{argb:BX.white}}, left:{style:'thin',color:{argb:BX.white}}, bottom:{style:'medium',color:{argb:BX.dark}}, right:{style:'thin',color:{argb:BX.white}} };
+  });
+}
+function _bxPageSetup(ws, titleRow, ncols){
+  ws.pageSetup = { paperSize:9, orientation:'landscape', fitToPage:true, fitToWidth:1, fitToHeight:0,
+    margins:{ left:0.4, right:0.4, top:0.5, bottom:0.6, header:0.25, footer:0.3 }, printTitlesRow: titleRow + ':' + titleRow };
+  ws.headerFooter = { oddFooter:'&L&8Bata (Thailand) Limited — Fix Asset&R&8หน้า &P / &N' };
+}
+async function exportEmployeesStyledXlsx(o){
+  var ExcelJS = await loadExcelJS();
+  var wb = new ExcelJS.Workbook();
+  wb.creator = 'Bata (Thailand) Limited — Fix Asset'; wb.created = new Date();
+  var logoId = null;
+  try{
+    var resp = await fetch('assets/bata_logo_white.png', { cache:'force-cache' });
+    if(resp.ok) logoId = wb.addImage({ buffer: await resp.arrayBuffer(), extension:'png' });
+  } catch(e){ /* ไม่มีโลโก้ก็ยังออกรายงานได้ */ }
+
+  var list = o.list, types = o.types, chipData = o.chipData;
+  var now = new Date();
+  var dateTxt = now.toLocaleDateString('th-TH', { day:'numeric', month:'long', year:'numeric' }) + ' ' + now.toTimeString().slice(0, 5) + ' น.';
+  var scopeTxt = o.scope === 'filtered' ? 'ตามตัวกรองที่แสดงอยู่' : 'พนักงานทั้งหมด';
+  var sub = 'Bata (Thailand) Limited  ·  Fix Asset — Asset Audit System';
+
+  // สรุปตัวเลขสำหรับการ์ด KPI
+  var devTotal = 0, nOver = 0, nSoon = 0, nNo = 0;
+  list.forEach(function(e){
+    (chipData.chips[e.employee_id] || []).filter(o.pickDev).forEach(function(c){
+      devTotal++; if(c.age === 'over') nOver++; else if(c.age === 'soon') nSoon++; if(!c.ok) nNo++;
+    });
+  });
+
+  // ───── ชีต 1: พนักงาน ─────
+  var heads = ['#', 'Employee ID', 'ชื่อ', 'ตำแหน่ง', 'แผนก', 'สถานะ']
+    .concat(types, ['จำนวน\nอุปกรณ์', 'เกิน\n5 ปี', 'ครบ 5 ปี\nในปีนี้']);
+  var nc = heads.length;
+  var ws = wb.addWorksheet('พนักงาน', { views:[{ showGridLines:false, state:'frozen', xSplit:3, ySplit:8 }] });
+  var widths = [5, 13, 28, 24, 9, 11].concat(types.map(function(){ return 31; }), [10, 8, 10]);
+  widths.forEach(function(w, i){ ws.getColumn(i + 1).width = w; });
+  _bxBand(wb, ws, nc, logoId, 2, 'รายงานอุปกรณ์ที่พนักงานถือครอง', sub);
+
+  ws.getRow(4).height = 20;
+  ws.mergeCells('A4:' + _bxLetter(nc) + '4');
+  var meta = ws.getCell('A4');
+  meta.value = 'ออกรายงาน: ' + dateTxt + '   |   ขอบเขต: ' + scopeTxt + ' (' + list.length.toLocaleString() + ' คน)';
+  meta.font = { name:'Tahoma', size:9.5, color:{ argb: BX.mute } };
+  meta.fill = _bxFill(BX.grey); meta.alignment = { vertical:'middle', indent:1 };
+
+  // การ์ดตัวเลข (แถว 5-6)
+  var cards = [
+    { r:'A', r2:'B', lab:'พนักงาน (คน)', val:list.length, col:BX.red },
+    { r:'C', r2:'C', lab:'อุปกรณ์ที่ถือครอง (ชิ้น)', val:devTotal, col:BX.red },
+    { r:'D', r2:'E', lab:'เกิน 5 ปี (ควรเปลี่ยน)', val:nOver, col:'FF6B2FB3' },
+    { r:'F', r2:'G', lab:'ครบ 5 ปีในปีนี้', val:nSoon, col:'FFB0560F' },
+    { r:'H', r2:'I', lab:'ไม่พบ Asset ในระบบ', val:nNo, col:BX.red }
+  ];
+  ws.getRow(5).height = 18; ws.getRow(6).height = 30;
+  cards.forEach(function(k){
+    if(k.r !== k.r2){ ws.mergeCells(k.r + '5:' + k.r2 + '5'); ws.mergeCells(k.r + '6:' + k.r2 + '6'); }
+    var a = ws.getCell(k.r + '5'), b = ws.getCell(k.r + '6');
+    a.value = k.lab; a.font = { name:'Tahoma', size:9, color:{ argb: BX.mute } };
+    a.alignment = { vertical:'middle', horizontal:'center' }; a.fill = _bxFill(BX.tint);
+    b.value = k.val; b.numFmt = '#,##0'; b.font = { name:'Tahoma', size:18, bold:true, color:{ argb: k.col } };
+    b.alignment = { vertical:'middle', horizontal:'center' }; b.fill = _bxFill(BX.tint);
+    var cs = (k.r === k.r2) ? [k.r] : [k.r, k.r2];
+    cs.forEach(function(L){ ws.getCell(L + '5').fill = _bxFill(BX.tint); ws.getCell(L + '6').fill = _bxFill(BX.tint);
+      ws.getCell(L + '5').border = { top:{ style:'medium', color:{ argb: BX.red } } }; });
+  });
+  ws.getRow(7).height = 8;
+  _bxHeaderRow(ws, 8, heads);
+
+  list.forEach(function(e, i){
+    var rn = 9 + i, row = ws.getRow(rn);
+    var mine = (chipData.chips[e.employee_id] || []).filter(o.pickDev);
+    var active = e.is_active !== false;
+    var zebra = (i % 2 === 1) ? BX.grey : BX.white;
+    var inkCol = active ? BX.ink : 'FF9AA1AD';
+    var maxLines = 1;
+    var vals = [i + 1, e.employee_id, e.full_name, e.position || '', empDeptCode(e), active ? 'ใช้งาน' : 'ปิดใช้งาน'];
+    vals.forEach(function(v, ci){
+      var c = row.getCell(ci + 1); c.value = v;
+      c.font = { name:'Tahoma', size:10, color:{ argb: inkCol }, bold: ci === 2 && active };
+      c.alignment = { vertical:'middle', horizontal: (ci === 0 || ci === 1 || ci === 4 || ci === 5) ? 'center' : 'left', wrapText: ci === 3, indent: (ci === 2 || ci === 3) ? 1 : 0 };
+      c.fill = _bxFill(zebra); c.border = _bxBorder();
+    });
+    if(!active){ var sc = row.getCell(6); sc.font = { name:'Tahoma', size:9.5, bold:true, color:{ argb: BX.red } }; sc.fill = _bxFill(BX.st.no.bg); }
+    types.forEach(function(t, ti){
+      var devs = mine.filter(function(c){ return c.type === t; });
+      var cell = row.getCell(7 + ti);
+      cell.border = _bxBorder(); cell.alignment = { vertical:'middle', wrapText:true, indent:1 };
+      if(!devs.length){ cell.fill = _bxFill(zebra); return; }
+      maxLines = Math.max(maxLines, devs.length);
+      var rt = [], worst = 'ok', prio = { ok:0, no:1, soon:2, over:3 };
+      devs.forEach(function(c, di){
+        var k = _bxKind(c); if(prio[k] > prio[worst]) worst = k;
+        var sn = c.sn || c.code || 'ไม่มี Serial';
+        rt.push({ text: sn, font:{ name:'Consolas', size:10, color:{ argb: BX.ink } } });
+        rt.push({ text: '   ' + _empDevStatusText(c) + (di < devs.length - 1 ? '\n' : ''), font:{ name:'Tahoma', size:9, bold:true, color:{ argb: BX.st[k].fg } } });
+      });
+      cell.value = { richText: rt };
+      cell.fill = _bxFill(worst === 'ok' ? zebra : BX.st[worst].bg);
+    });
+    var nIdx = 7 + types.length;
+    var counts = [mine.length, mine.filter(function(c){ return c.age === 'over'; }).length, mine.filter(function(c){ return c.age === 'soon'; }).length];
+    counts.forEach(function(v, k){
+      var c = row.getCell(nIdx + k); c.value = v; c.numFmt = '0;-0;"–"';
+      var flagged = (k === 1 && v > 0) ? BX.st.over : (k === 2 && v > 0) ? BX.st.soon : null;
+      c.font = { name:'Tahoma', size:10, bold: !!flagged, color:{ argb: flagged ? flagged.fg : BX.mute } };
+      c.alignment = { vertical:'middle', horizontal:'center' }; c.border = _bxBorder(); c.fill = _bxFill(flagged ? flagged.bg : zebra);
+    });
+    row.height = Math.max(24, maxLines * 15 + 9);
+  });
+  var lastRow = 8 + list.length;
+  ws.autoFilter = { from:{ row:8, column:1 }, to:{ row:8, column: nc } };
+  var tot = ws.getRow(lastRow + 1); tot.height = 24;
+  ws.mergeCells('A' + (lastRow + 1) + ':' + _bxLetter(6) + (lastRow + 1));
+  var tc = ws.getCell('A' + (lastRow + 1));
+  tc.value = 'รวม ' + list.length.toLocaleString() + ' คน  ·  ' + devTotal.toLocaleString() + ' อุปกรณ์';
+  tc.font = { name:'Tahoma', size:10, bold:true, color:{ argb: BX.red } }; tc.alignment = { vertical:'middle', horizontal:'right', indent:1 };
+  for(var cc = 1; cc <= nc; cc++){ ws.getCell(lastRow + 1, cc).border = { top:{ style:'medium', color:{ argb: BX.red } } }; ws.getCell(lastRow + 1, cc).fill = _bxFill(BX.tint); }
+  var nIdx2 = 7 + types.length;
+  [devTotal, nOver, nSoon].forEach(function(v, k){
+    var c = ws.getCell(lastRow + 1, nIdx2 + k); c.value = v; c.numFmt = '#,##0';
+    c.font = { name:'Tahoma', size:10, bold:true, color:{ argb: BX.red } }; c.alignment = { vertical:'middle', horizontal:'center' };
+  });
+  var legend = ws.getRow(lastRow + 3);
+  ws.mergeCells('A' + (lastRow + 3) + ':' + _bxLetter(nc) + (lastRow + 3));
+  var lg = ws.getCell('A' + (lastRow + 3));
+  lg.value = 'หมายเหตุ: อุปกรณ์เกิน 5 ปี = ซื้อมาครบ 5 ปีแล้ว (ควรเปลี่ยน) · ครบ 5 ปีในปีนี้ = วางแผนเปลี่ยน · ไม่พบ Asset = ตรวจสอบกับ Asset Summary ไม่ได้';
+  lg.font = { name:'Tahoma', size:9, italic:true, color:{ argb: BX.mute } }; lg.alignment = { indent:1 };
+  _bxPageSetup(ws, 8, nc);
+
+  // ───── ชีต 2: รายการอุปกรณ์ (1 อุปกรณ์ = 1 แถว) ─────
+  var dh = ['Employee ID', 'ชื่อ', 'แผนก', 'ชนิดอุปกรณ์', 'รุ่น', 'Serial No.', 'Asset Code', 'สถานะ'];
+  var w2 = wb.addWorksheet('รายการอุปกรณ์', { views:[{ showGridLines:false, state:'frozen', xSplit:2, ySplit:6 }] });
+  [13, 28, 9, 14, 34, 22, 26, 16].forEach(function(w, i){ w2.getColumn(i + 1).width = w; });
+  _bxBand(wb, w2, dh.length, logoId, 2, 'รายการอุปกรณ์ที่พนักงานถือครอง', sub);
+  w2.getRow(4).height = 20; w2.mergeCells('A4:H4');
+  var m2 = w2.getCell('A4');
+  m2.value = 'ออกรายงาน: ' + dateTxt + '   |   ขอบเขต: ' + scopeTxt + '   |   ' + o.devRows.length.toLocaleString() + ' อุปกรณ์ (1 แถว = 1 ชิ้น)';
+  m2.font = { name:'Tahoma', size:9.5, color:{ argb: BX.mute } }; m2.fill = _bxFill(BX.grey); m2.alignment = { vertical:'middle', indent:1 };
+  w2.getRow(5).height = 8;
+  _bxHeaderRow(w2, 6, dh);
+  var stMap = { 'ปกติ':'ok', 'ครบ 5 ปีในปีนี้':'soon', 'เกิน 5 ปี':'over', 'ไม่พบ Asset':'no' };
+  o.devRows.forEach(function(d, i){
+    var row = w2.getRow(7 + i); row.height = 22;
+    var zebra = (i % 2 === 1) ? BX.grey : BX.white;
+    d.forEach(function(v, ci){
+      var c = row.getCell(ci + 1); c.value = v === '' ? null : v;
+      c.font = { name: (ci === 5 || ci === 6) ? 'Consolas' : 'Tahoma', size:10, color:{ argb: BX.ink }, bold: ci === 1 };
+      c.alignment = { vertical:'middle', horizontal: (ci === 0 || ci === 2 || ci === 3) ? 'center' : 'left', indent: (ci === 1 || ci === 4 || ci === 5 || ci === 6) ? 1 : 0 };
+      c.fill = _bxFill(zebra); c.border = _bxBorder();
+    });
+    var k = stMap[d[7]] || 'ok', sc2 = row.getCell(8);
+    sc2.font = { name:'Tahoma', size:9.5, bold:true, color:{ argb: BX.st[k].fg } };
+    sc2.fill = _bxFill(BX.st[k].bg); sc2.alignment = { vertical:'middle', horizontal:'center' };
+  });
+  w2.autoFilter = { from:{ row:6, column:1 }, to:{ row:6, column:dh.length } };
+  _bxPageSetup(w2, 6, dh.length);
+
+  var buf = await wb.xlsx.writeBuffer();
+  var blob = new Blob([buf], { type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+  var url = URL.createObjectURL(blob), a = document.createElement('a');
+  a.href = url; a.download = o.base + '.xlsx';
+  document.body.appendChild(a); a.click(); document.body.removeChild(a);
+  setTimeout(function(){ URL.revokeObjectURL(url); }, 1500);
+  showToast('Export Excel แล้ว (' + list.length.toLocaleString() + ' คน · ' + o.devRows.length.toLocaleString() + ' อุปกรณ์)');
 }
 
 async function toggleEmployeeActive(employeeId, currentlyActive){
@@ -5128,7 +5354,7 @@ function toggleSidebar(force){
 /* ── AUTO-UPDATE: เช็กเวอร์ชันหน้าเว็บ (กันเครื่องหน้างานค้างหน้าเก่าในแคช) ──
    ทุกครั้งที่ deploy ต้องแก้ APP_VERSION ในไฟล์ .html ทั้ง 3 ไฟล์ และ version.json ให้เป็นเลขเดียวกัน */
 (function () {
-  var APP_VERSION = '2026-12-11.1';
+  var APP_VERSION = '2026-12-11.2';
   var busy = false;
   function atLogin() { return (function(){var o=document.getElementById('loginOverlay');return !!o && getComputedStyle(o).display!=='none';})(); }
   function go(v) {
