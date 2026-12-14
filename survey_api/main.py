@@ -33,7 +33,7 @@ app = FastAPI(title="Store Survey API", version=VERSION)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[o.strip() for o in os.environ.get("ALLOWED_ORIGINS", "").split(",") if o.strip()],
-    allow_methods=["GET", "POST", "PUT"],
+    allow_methods=["GET", "POST", "PUT", "DELETE"],
     allow_headers=["Authorization", "Content-Type"],
 )
 
@@ -495,6 +495,31 @@ def hq_round_action(round_id: int, action: str, u=Depends(hq_editor)):
             raise HTTPException(404, "ไม่พบรอบ")
         audit(cur, u["email"], f"round_{action}", None, {"round": round_id})
     return {"ok": True}
+
+
+@app.delete("/hq/rounds/{round_id}")
+def hq_delete_round(round_id: int, u=Depends(hq_editor)):
+    """ลบรอบได้เฉพาะรอบที่ไม่ได้เปิดอยู่ และสาขายังไม่ได้กรอกข้อมูลจริง
+    (แถวร่างเปล่าที่ระบบสร้างตอนเปิดดูสาขาจะถูกลบไปพร้อมกัน)"""
+    with db() as cur:
+        cur.execute("SELECT id, name, status FROM survey_rounds WHERE id=%s FOR UPDATE", (round_id,))
+        rnd = cur.fetchone()
+        if not rnd:
+            raise HTTPException(404, "ไม่พบรอบ")
+        if rnd["status"] == "open":
+            raise HTTPException(409, "รอบนี้เปิดอยู่ ปิดรอบก่อนจึงจะลบได้")
+        cur.execute(
+            "SELECT COUNT(*) AS n FROM survey_submissions WHERE round_id=%s AND "
+            "(status <> 'draft' OR has_device = false OR photo_public_id IS NOT NULL OR serial_confirmed IS NOT NULL OR remark IS NOT NULL)",
+            (round_id,),
+        )
+        if cur.fetchone()["n"] > 0:
+            raise HTTPException(409, "รอบนี้มีข้อมูลที่สาขากรอกไว้แล้ว ลบไม่ได้ (ใช้การปิดรอบแทน)")
+        cur.execute("DELETE FROM survey_submissions WHERE round_id=%s", (round_id,))
+        empty_rows = cur.rowcount
+        cur.execute("DELETE FROM survey_rounds WHERE id=%s", (round_id,))
+        audit(cur, u["email"], "delete_round", None, {"round": round_id, "name": rnd["name"], "status": rnd["status"], "empty_rows": empty_rows})
+    return {"ok": True, "deleted_empty_rows": empty_rows}
 
 
 @app.get("/hq/summary")

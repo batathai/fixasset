@@ -114,14 +114,20 @@ async function start(tok){
 async function loadRounds(){
   ROUNDS = await api('/hq/rounds');
   const sel = $('#rsel'); sel.hidden = !ROUNDS.length;
-  sel.innerHTML = ROUNDS.map(r => '<option value="' + r.id + '">' + esc(r.name) + (r.status === 'open' ? ' (เปิดอยู่)' : r.status === 'closed' ? ' (ปิด)' : ' (ร่าง)') + '</option>').join('');
+  sel.innerHTML = ROUNDS.map(r => '<option value="' + r.id + '">#' + r.id + ' ' + esc(r.name) + (r.status === 'open' ? ' (เปิดอยู่)' : r.status === 'closed' ? ' (ปิด)' : ' (ร่าง)') + '</option>').join('');
   if(!RID || !ROUNDS.find(r => r.id === RID)){ const o = ROUNDS.find(r => r.status === 'open') || ROUNDS[0]; RID = o && o.id; }
   sel.value = RID; sel.onchange = () => { RID = +sel.value; VIEW = 'list'; renderList(); };
 }
 async function createRound(){
   const name = $('#rn').value.trim(), sd = $('#rs').value, dd = $('#rd').value;
   if(name.length < 2 || !sd || !dd) return toast('กรอกชื่อรอบและวันที่ให้ครบ');
+  if(ROUNDS.some(r => r.name === name) && !confirm('มีรอบชื่อ "' + name + '" อยู่แล้ว สร้างซ้ำหรือไม่? (แนะนำให้ตั้งชื่อใหม่เพื่อไม่สับสน)')) return;
   try{ await api('/hq/rounds', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({name, start_date: sd, due_date: dd})}); await loadRounds(); renderList(); toast('สร้างรอบแล้ว'); }catch(e){ toast(e.message, 4000); }
+}
+async function deleteRound(){
+  const rnd = ROUNDS.find(r => r.id === RID); if(!rnd) return;
+  if(!confirm('ลบรอบ #' + rnd.id + ' "' + rnd.name + '" ?\nลบได้เฉพาะรอบที่สาขายังไม่ได้กรอกข้อมูลจริง ย้อนกลับไม่ได้')) return;
+  try{ await api('/hq/rounds/' + RID, {method:'DELETE'}); RID = null; await loadRounds(); renderList(); toast('ลบรอบแล้ว'); }catch(e){ toast(e.message, 5000); }
 }
 async function roundAct(act){
   if(act === 'close' && !confirm('ปิดรอบนี้? สาขาจะส่งหรือแก้ไขไม่ได้อีก')) return;
@@ -135,9 +141,10 @@ async function renderList(){
   let h = '';
   if(canEdit()){
     h += '<div class="card"><h2>รอบสำรวจ</h2><div class="row">' +
-      (rnd ? '<span class="badge s-' + (rnd.status === 'open' ? 'verified' : 'draft') + '">' + esc(rnd.name) + ' · ' + {open:'เปิดอยู่', draft:'ร่าง', closed:'ปิดแล้ว'}[rnd.status] + '</span>' +
+      (rnd ? '<span class="badge s-' + (rnd.status === 'open' ? 'verified' : 'draft') + '">' + '#' + rnd.id + ' ' + esc(rnd.name) + ' · ' + {open:'เปิดอยู่', draft:'ร่าง', closed:'ปิดแล้ว'}[rnd.status] + '</span>' +
         (rnd.status !== 'open' && rnd.status !== 'closed' ? '<button class="btn" onclick="roundAct(\'open\')">เปิดรอบ</button>' : '') +
-        (rnd.status === 'open' ? '<button class="btn sec" onclick="roundAct(\'close\')">ปิดรอบ</button>' : '') : '<span class="mut">ยังไม่มีรอบ</span>') +
+        (rnd.status === 'open' ? '<button class="btn sec" onclick="roundAct(\'close\')">ปิดรอบ</button>' : '') +
+        (rnd.status !== 'open' ? '<button class="btn sec" style="color:#c01b2c;border-color:#c01b2c" onclick="deleteRound()">ลบรอบ</button>' : '') : '<span class="mut">ยังไม่มีรอบ</span>') +
       '</div><div class="row" style="margin-top:10px"><input id="rn" placeholder="ชื่อรอบใหม่ เช่น 2027 รอบ 1"><input id="rs" type="date"><input id="rd" type="date"><button class="btn sec" onclick="createRound()">สร้างรอบ</button></div></div>';
   }
   if(!RID){ $('#app').innerHTML = h + '<div class="card">ยังไม่มีรอบสำรวจ</div>'; return; }
