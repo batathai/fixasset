@@ -49,6 +49,8 @@ input:focus{outline:2px solid var(--red)}
 .lb img{max-width:96vw;max-height:94vh}
 .login{max-width:360px;margin:12vh auto}
 .login input{width:100%;margin-bottom:10px;min-height:44px}
+body.embed header img,body.embed header .sep,body.embed #out{display:none}
+body.embed header{height:46px}
 </style>
 </head>
 <body>
@@ -68,16 +70,23 @@ const MATCH = {pending:'รอ Serial', match:'ตรงทะเบียน', 
 const STAT = {draft:'ร่าง', submitted:'ส่งแล้ว', verified:'ตรวจแล้ว', returned:'ส่งกลับ'};
 const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-let TOKEN = null, ROLE = null, ROUNDS = [], RID = null, SUMMARY = [], TAB = 'all', VIEW = 'list', CUR = null;
+let FA_MODE = false, TOKEN = null, ROLE = null, ROUNDS = [], RID = null, SUMMARY = [], TAB = 'all', VIEW = 'list', CUR = null;
 function ss(k, v){ try{ if(v === undefined) return sessionStorage.getItem(k); if(v === null) sessionStorage.removeItem(k); else sessionStorage.setItem(k, v);}catch(e){return null;} }
 function toast(m, ms){ const t = document.createElement('div'); t.className = 'toast'; t.textContent = m; document.body.appendChild(t); setTimeout(() => t.remove(), ms || 2800); }
 function jwtRole(t){ try{ const p = JSON.parse(atob(t.split('.')[1].replace(/-/g,'+').replace(/_/g,'/'))); return {role:(p.app_metadata||{}).role, exp:p.exp, email:p.email}; }catch(e){ return {}; } }
 const canEdit = () => ROLE === 'editor';
+// โหมดฝังใน Fix Asset Dashboard (?embed=1): ใช้ token ที่ล็อกอิน Dashboard อยู่แล้ว ไม่ต้องล็อกอินซ้ำ
+const EMBED = new URLSearchParams(location.search).get('embed') === '1';
+function faSession(){
+  try{ const t = localStorage.getItem('bataAuditToken'), u = JSON.parse(localStorage.getItem('bataAuditUser') || 'null');
+       if(t && u && u.role === 'hq_admin') return {token: t, name: u.full_name || u.employee_id || 'HQ'}; }catch(e){}
+  return null;
+}
 
 async function api(path, opt){
   opt = opt || {}; opt.headers = Object.assign({Authorization: 'Bearer ' + TOKEN}, opt.headers || {});
   let r; try{ r = await fetch(API + path, opt); }catch(e){ throw new Error('เชื่อมต่อระบบไม่ได้'); }
-  if(r.status === 401){ logout(); throw new Error('หมดเวลาเข้าสู่ระบบ กรุณาเข้าใหม่'); }
+  if(r.status === 401){ if(FA_MODE){ $('#app').innerHTML = '<div class="card empty">เซสชัน Fix Asset หมดอายุ กรุณาออกจากระบบแล้วเข้าสู่ระบบ Dashboard ใหม่</div>'; throw new Error('หมดเวลาเข้าสู่ระบบ Fix Asset'); } logout(); throw new Error('หมดเวลาเข้าสู่ระบบ กรุณาเข้าใหม่'); }
   if(opt.raw && r.ok) return r;
   let j = null; try{ j = await r.json(); }catch(e){}
   if(!r.ok){ const d = j && j.detail; throw new Error(typeof d === 'string' ? d : (d && d.message) || 'เกิดข้อผิดพลาด (' + r.status + ')'); }
@@ -101,6 +110,12 @@ async function login(){
   }catch(e){ showLogin('เชื่อมต่อระบบเข้าสู่ระบบไม่ได้'); }
 }
 function logout(){ TOKEN = null; ss('tk', null); showLogin(); }
+async function startFA(fa){
+  FA_MODE = true; TOKEN = fa.token; ROLE = 'editor';
+  $('#who').textContent = fa.name + ' · Fix Asset HQ'; $('#out').hidden = true;
+  try{ await loadRounds(); }catch(e){ return toast(e.message, 5000); }
+  renderList();
+}
 async function start(tok){
   const p = jwtRole(tok);
   if(p.role !== 'editor' && p.role !== 'viewer') return showLogin('บัญชีนี้ไม่มีสิทธิ์ใช้งานฝั่ง HQ');
@@ -212,7 +227,10 @@ function verify(id){ mutate(async () => { await api('/hq/submissions/' + id + '/
 function retur(id){ const n = prompt('ระบุเหตุผลที่ส่งกลับให้สาขาแก้ไข (อย่างน้อย 3 ตัวอักษร)'); if(!n || n.trim().length < 3) return; mutate(async () => { await api('/hq/submissions/' + id + '/return', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({hq_note: n.trim()})}); toast('ส่งกลับแล้ว'); }); }
 function zoom(src){ const d = document.createElement('div'); d.className = 'lb'; d.innerHTML = '<img src="' + esc(src) + '" alt="">'; d.onclick = () => d.remove(); document.body.appendChild(d); }
 
-const saved = ss('tk'); if(saved){ const p = jwtRole(saved); if(p.exp && p.exp * 1000 > Date.now() + 30000) start(saved); else showLogin(); } else showLogin();
+const faSess = EMBED ? faSession() : null;
+if(EMBED) document.body.classList.add('embed');
+if(faSess){ startFA(faSess); }
+else { const saved = ss('tk'); if(saved){ const p = jwtRole(saved); if(p.exp && p.exp * 1000 > Date.now() + 30000) start(saved); else showLogin(); } else showLogin(); }
 </script>
 </body>
 </html>

@@ -125,7 +125,9 @@ function renderStores(q){
 function rowInner(s){ return '<span class="c">' + esc(s.store_code) + '</span><span class="n">' + esc(s.name) + '</span><span class="badge b-' + s.state + '">' + STATE_TXT[s.state] + '</span>'; }
 function paintList(q){
   q = q.trim().toLowerCase();
-  const rows = STORES.filter(s => !q || s.store_code.includes(q) || s.name.toLowerCase().includes(q)).slice(0, 60);
+  const last = store('lastStore');
+  // ไม่ค้นหา: ซ่อนสาขาล่าสุดจากรายการเต็ม เพราะมีปุ่มทางลัดอยู่ด้านบนแล้ว (กันดูเหมือนซ้ำ)
+  const rows = STORES.filter(s => q ? (s.store_code.includes(q) || s.name.toLowerCase().includes(q)) : s.store_code !== last).slice(0, 60);
   $('#list').innerHTML = rows.length ? rows.map(s => '<button class="srow" onclick="openStore(\'' + s.store_code + '\')">' + rowInner(s) + '</button>').join('') : '<div class="empty">ไม่พบสาขาที่ค้นหา</div>';
 }
 

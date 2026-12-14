@@ -795,6 +795,11 @@
         <svg viewBox="0 0 24 24" fill="none"><circle cx="9" cy="8" r="3" stroke="currentColor" stroke-width="1.7"/><path d="M3.5 20c0-3 2.5-5.5 5.5-5.5s5.5 2.5 5.5 5.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><circle cx="17" cy="8.5" r="2.3" stroke="currentColor" stroke-width="1.7"/><path d="M15.5 14.3c2.4.4 4 2.4 4 5.2" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
         <span class="nav-text">Employee</span>
       </div>
+      <div class="nav-group">Survey</div>
+      <div class="nav-item" id="navSurvey" onclick="showPage('survey')" role="button" tabindex="0" title="Store Survey สำรวจอุปกรณ์ POS ของสาขา" aria-label="Store Survey สำรวจอุปกรณ์ POS ของสาขา">
+        <svg viewBox="0 0 24 24" fill="none"><rect x="5" y="3.5" width="14" height="17" rx="2" stroke="currentColor" stroke-width="1.7"/><path d="M9 8.5h6M9 12h6M9 15.5h3.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+        <span class="nav-text">Store Survey</span>
+      </div>
       <div class="nav-group">ระบบ</div>
       <div class="nav-item" id="navActivityLog" onclick="showPage('activityLog')" role="button" tabindex="0" title="Activity Log" aria-label="Activity Log">
         <svg viewBox="0 0 24 24" fill="none"><path d="M12 8v5l3 3" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="1.7"/></svg>
@@ -1282,6 +1287,19 @@
           <div class="as-modal-actions" style="justify-content:space-between;align-items:center;"><a class="btn-outline" href="template_employee_holdings.xlsx" download title="ดาวน์โหลดไฟล์ Excel เปล่าสำหรับกรอกอุปกรณ์ที่ถือครอง" style="text-decoration:none;font-size:12.5px;padding:6px 12px;">⬇ Template</a><button class="btn-outline" onclick="closeImportChooser()">ยกเลิก</button></div>
         </div>
       </div>
+
+      <!-- ============ SCREEN: STORE SURVEY (ฝังหน้า survey/hq.html ใช้ token Fix Asset ที่ล็อกอินอยู่) ============ -->
+      <section class="screen2" id="pageSurvey">
+        <div class="as-toolbar">
+          <p class="as-toolbar-title">Store Survey <span style="font-weight:400;color:var(--ink-3);">สำรวจอุปกรณ์ POS ของสาขา (ถ่ายรูปป้าย Serial)</span></p>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button class="btn-outline" type="button" onclick="copySurveyLink()" title="คัดลอกลิงก์เพื่อส่งให้สาขา">🔗 คัดลอกลิงก์สำหรับสาขา</button>
+            <button class="btn-outline" type="button" onclick="window.open('survey/','_blank')" title="เปิดหน้าที่สาขาใช้ในแท็บใหม่">↗ เปิดหน้าสาขา</button>
+            <button class="btn-outline" type="button" onclick="window.open('survey/hq.html','_blank')" title="เปิดหน้า HQ แบบเต็มจอในแท็บใหม่">⤢ เต็มจอ</button>
+          </div>
+        </div>
+        <iframe id="surveyFrame" title="Store Survey HQ" style="width:100%;height:calc(100vh - 190px);min-height:480px;border:1px solid var(--line, #e5e7eb);border-radius:12px;background:#fff;display:block;" loading="lazy"></iframe>
+      </section>
 
       <!-- ============ SCREEN: ACTIVITY LOG (system-wide audit trail) ============ -->
       <section class="screen2" id="pageActivityLog">
@@ -1985,6 +2003,7 @@ async function doLogin(){
 function logout(){
   authToken = null; authUser = null;
   try{ localStorage.removeItem('bataAuditToken'); localStorage.removeItem('bataAuditUser'); } catch(e){}
+  var sfr = document.getElementById('surveyFrame'); if(sfr) sfr.removeAttribute('src');
   document.getElementById('loginPassword').value = '';
   document.getElementById('headerUserLabel').textContent = '';
   document.getElementById('headerAvatar').textContent = '—';
@@ -4617,6 +4636,13 @@ function _focusNoScroll(id){
   try{ el.focus({ preventScroll: true }); } catch(e){ el.focus(); }
   window.scrollTo(0, 0);
 }
+function copySurveyLink(){
+  var url = location.origin + '/survey/';
+  function ok(){ showToast('คัดลอกลิงก์แล้ว: ' + url); }
+  if(navigator.clipboard && navigator.clipboard.writeText){ navigator.clipboard.writeText(url).then(ok, function(){ window.prompt('คัดลอกลิงก์นี้', url); }); }
+  else { window.prompt('คัดลอกลิงก์นี้', url); }
+}
+
 function showPage(name){
   document.querySelectorAll('.screen2').forEach(function(s){ s.classList.remove('active'); });
   document.querySelectorAll('.nav-item').forEach(function(n){ n.classList.remove('active'); });
@@ -4675,6 +4701,12 @@ function showPage(name){
     document.getElementById('pageTitle').textContent = 'Employee';
     loadEmployees();
     focusId = 'empSearch';
+  } else if(name === 'survey'){
+    document.getElementById('pageSurvey').classList.add('active');
+    document.getElementById('navSurvey').classList.add('active');
+    document.getElementById('pageTitle').textContent = 'Store Survey';
+    var sf = document.getElementById('surveyFrame');
+    if(sf && !sf.getAttribute('src')) sf.setAttribute('src', 'survey/hq.html?embed=1');
   } else if(name === 'activityLog'){
     document.getElementById('pageActivityLog').classList.add('active');
     document.getElementById('navActivityLog').classList.add('active');
@@ -5385,7 +5417,7 @@ function toggleSidebar(force){
   var SUB = {
     overview:'ภาพรวมการใช้งานระบบ Fix Asset', store:'สถานะ session ล่าสุดของแต่ละสาขา', storeDetail:'รายละเอียดทรัพย์สินรายสาขา', office:'รายละเอียดทรัพย์สิน Office', branchGrid:'สถานะ session ล่าสุดของแต่ละสาขา',
     assetSummary:'รายการทรัพย์สินและผลการตรวจนับ', unmatched:'รายการที่สแกนแล้วแต่ไม่พบใน Master รอ HQ ตรวจสอบ',
-    employees:'รายชื่อพนักงานและอุปกรณ์ที่ถือครอง', activityLog:'ประวัติการใช้งานระบบ'
+    employees:'รายชื่อพนักงานและอุปกรณ์ที่ถือครอง', survey:'ตรวจผลสำรวจอุปกรณ์ POS ที่สาขาถ่ายรูปส่งมา', activityLog:'ประวัติการใช้งานระบบ'
   };
   var _showPage = showPage;
   showPage = function(name){
@@ -5400,7 +5432,7 @@ function toggleSidebar(force){
 /* ── AUTO-UPDATE: เช็กเวอร์ชันหน้าเว็บ (กันเครื่องหน้างานค้างหน้าเก่าในแคช) ──
    ทุกครั้งที่ deploy ต้องแก้ APP_VERSION ในไฟล์ .html ทั้ง 3 ไฟล์ และ version.json ให้เป็นเลขเดียวกัน */
 (function () {
-  var APP_VERSION = '2026-12-14.4';
+  var APP_VERSION = '2026-12-14.5';
   var busy = false;
   function atLogin() { return (function(){var o=document.getElementById('loginOverlay');return !!o && getComputedStyle(o).display!=='none';})(); }
   function go(v) {

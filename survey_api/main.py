@@ -422,6 +422,26 @@ def submit(body: SubmitIn, ctx=Depends(store_ctx)):
 _tok_cache = {}
 
 
+def _fixasset_user(token):
+    """token จาก Fix Asset Dashboard (สุ่ม hex ไม่มีจุด) — ตรวจกับ Fix Asset API ด้วย endpoint ที่เฉพาะ hq_admin เรียกผ่าน
+    (GET /hq/employees: 200 = token ใช้ได้และเป็น hq_admin, 401/403 = ไม่ใช่) แล้วให้สิทธิ์ editor
+    ไม่แก้ฝั่ง Fix Asset; แคชผล 60 วินาทีเหมือน Supabase"""
+    fa = os.environ.get("FIXASSET_API", "https://bata-asset-api-production.up.railway.app").rstrip("/")
+    try:
+        r = requests.get(fa + "/hq/employees", headers={"Authorization": f"Bearer {token}"}, timeout=10)
+    except requests.RequestException:
+        raise HTTPException(503, "ตรวจสอบสิทธิ์กับ Fix Asset ไม่ได้ในขณะนี้")
+    if r.status_code in (401, 403):
+        raise HTTPException(401, "เซสชัน Fix Asset หมดอายุหรือไม่ใช่ HQ admin กรุณาเข้าสู่ระบบ Dashboard ใหม่")
+    if r.status_code != 200:
+        raise HTTPException(503, "ตรวจสอบสิทธิ์กับ Fix Asset ไม่ได้ในขณะนี้")
+    u = {"email": "fixasset:hq_admin", "role": "editor"}
+    if len(_tok_cache) > 500:
+        _tok_cache.clear()
+    _tok_cache[token] = {"u": u, "t": time.time()}
+    return u
+
+
 def hq_user(authorization: Optional[str] = Header(None)):
     if not authorization or not authorization.lower().startswith("bearer "):
         raise HTTPException(401, "ต้องเข้าสู่ระบบ")
@@ -429,6 +449,8 @@ def hq_user(authorization: Optional[str] = Header(None)):
     hit = _tok_cache.get(token)
     if hit and time.time() - hit["t"] < 60:
         return hit["u"]
+    if "." not in token:
+        return _fixasset_user(token)
     try:
         r = requests.get(
             os.environ["SUPABASE_URL"].rstrip("/") + "/auth/v1/user",
