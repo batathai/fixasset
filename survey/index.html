@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>สำรวจอุปกรณ์ POS สาขา · Bata</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Sarabun:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--red:#D5001C;--red-d:#a80016;--navy:#0B1F44;--bg:#f4f5f8;--card:#fff;--line:#e3e6ee;--tx:#1b2333;--mut:#6b7488;--ok:#14803c;--warn:#b45309;--bad:#c01b2c}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.5 Inter,Sarabun,system-ui,sans-serif;-webkit-text-size-adjust:100%}
+header{position:sticky;top:0;z-index:20;background:var(--red);color:#fff;height:54px;display:flex;align-items:center;gap:12px;padding:0 14px}
+header img{height:24px;display:block}
+header .sep{width:1px;height:24px;background:#ffffff80}
+header>div{min-width:0;flex:1}
+header .ttl{font-weight:700;font-size:14px;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+header .sub{font-size:11px;opacity:.85;font-weight:400;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+header button{white-space:nowrap;flex:none;background:#ffffff26;color:#fff;border:0;border-radius:8px;padding:8px 12px;font:inherit;font-size:13px;min-height:36px}
+main{max-width:640px;margin:0 auto;padding:14px 14px 120px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px}
+h1{font-size:20px;margin:6px 0 4px}
+p.m{color:var(--mut);margin:0 0 12px;font-size:14px}
+input[type=text],input[type=search]{width:100%;min-height:48px;border:1.5px solid var(--line);border-radius:12px;padding:10px 14px;font:inherit;background:#fff}
+input:focus{outline:2px solid var(--red);border-color:var(--red)}
+.srow{display:flex;align-items:center;gap:10px;width:100%;text-align:left;background:#fff;border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin-top:8px;min-height:56px;font:inherit;color:inherit}
+.srow .c{font-weight:700;font-variant-numeric:tabular-nums;min-width:58px}
+.srow .n{flex:1;font-size:14px}
+.badge{font-size:12px;border-radius:99px;padding:3px 10px;font-weight:600;white-space:nowrap}
+.b-not_started{background:#eef0f5;color:var(--mut)}.b-in_progress{background:#fff4dc;color:var(--warn)}
+.b-submitted{background:#dff3e6;color:var(--ok)}.b-returned{background:#fde3e6;color:var(--bad)}
+.pos{font-weight:700;color:var(--navy);margin:18px 2px 8px;font-size:15px}
+.dev{border-left:5px solid var(--line)}
+.dev.ready{border-left-color:var(--ok)}.dev.todo{border-left-color:var(--warn)}.dev.locked{opacity:.8}
+.dev h3{margin:0 0 2px;font-size:16px}
+.hint{font-size:12.5px;color:var(--mut);margin:0 0 10px}
+.seg{display:flex;gap:8px;margin-bottom:10px}
+.seg button{flex:1;min-height:44px;border-radius:10px;border:1.5px solid var(--line);background:#fff;font:inherit;font-size:14px;color:var(--tx)}
+.seg button.on{background:var(--navy);border-color:var(--navy);color:#fff;font-weight:600}
+.photo{display:flex;gap:12px;align-items:center;margin-bottom:10px}
+.photo img{width:84px;height:84px;object-fit:cover;border-radius:10px;border:1px solid var(--line);background:#eee}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:48px;border-radius:12px;border:0;padding:0 18px;font:inherit;font-weight:600;background:var(--red);color:#fff}
+.btn.sec{background:#fff;color:var(--red);border:1.5px solid var(--red)}
+.btn:disabled{opacity:.5}
+.lbl{font-size:13px;color:var(--mut);margin:6px 0 4px;display:block}
+.note{background:#fde3e6;color:#7d0f1c;border-radius:10px;padding:8px 12px;font-size:13px;margin-bottom:10px}
+.bar{position:fixed;left:0;right:0;bottom:0;background:#fff;border-top:1px solid var(--line);padding:10px 14px calc(10px + env(safe-area-inset-bottom));z-index:20}
+.bar>div{max-width:640px;margin:0 auto;display:flex;gap:10px;align-items:center}
+.bar .p{flex:1;font-size:13px;color:var(--mut)}
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:90px;background:#1b2333;color:#fff;border-radius:10px;padding:10px 16px;font-size:14px;z-index:40;max-width:90%}
+.dlg{position:fixed;inset:0;background:#0008;z-index:50;display:flex;align-items:flex-end;justify-content:center}
+.dlg>div{background:#fff;border-radius:18px 18px 0 0;padding:18px 16px calc(18px + env(safe-area-inset-bottom));width:100%;max-width:640px}
+.empty{text-align:center;color:var(--mut);padding:40px 10px}
+.spin{width:20px;height:20px;border:3px solid #ffffff80;border-top-color:#fff;border-radius:50%;animation:s 0.8s linear infinite;display:inline-block}
+@keyframes s{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.spin{animation:none}}
+</style>
+</head>
+<body>
+<header>
+  <img src="assets/bata_logo_white.png" alt="Bata">
+  <span class="sep"></span>
+  <div><div class="ttl">สำรวจอุปกรณ์ POS</div><div class="sub" id="hSub">Store Asset Survey</div></div>
+  <button id="hBtn" hidden onclick="goStores()">เปลี่ยนสาขา</button>
+</header>
+<main id="app"></main>
+<div id="bar" class="bar" hidden><div><div class="p" id="barP"></div><button class="btn" id="barBtn" onclick="openSubmit()">ส่งผลสำรวจ</button></div></div>
+
+<script>
+// ตั้งค่าที่อยู่ API ที่นี่ (ไม่ใส่ secret/DB URL ใน frontend)
+const API = (window.SURVEY_API || 'https://REPLACE-WITH-API-HOST').replace(/\/$/, '');
+const TYPES = {
+  all_in_one:   {name:'All in One (เครื่อง POS)', hint:'ป้าย Serial มักอยู่ด้านหลังหรือใต้เครื่อง'},
+  scanner:      {name:'เครื่องสแกนบาร์โค้ด', hint:'ป้าย Serial มักอยู่ใต้ตัวเครื่อง'},
+  printer_tm80: {name:'เครื่องพิมพ์ใบเสร็จ TM-80', hint:'ป้าย Serial มักอยู่ใต้เครื่องหรือด้านหลัง'},
+  cash_drawer:  {name:'ลิ้นชักเก็บเงิน', hint:'ป้าย Serial มักอยู่ใต้ลิ้นชักหรือด้านใน'},
+  ups:          {name:'เครื่องสำรองไฟ UPS', hint:'ป้าย Serial มักอยู่ด้านข้างหรือใต้เครื่อง'}
+};
+const $ = s => document.querySelector(s);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let STORES = [], ROUND = null, STORE = null, ITEMS = [], BUSY = 0;
+
+function store(k, v){ try{ if(v === undefined) return localStorage.getItem(k); if(v === null) localStorage.removeItem(k); else localStorage.setItem(k, v);}catch(e){return null;} }
+function toast(msg, ms){ const t = document.createElement('div'); t.className = 'toast'; t.textContent = msg; document.body.appendChild(t); setTimeout(()=>t.remove(), ms || 2600); }
+
+async function api(path, opt){
+  let r;
+  try { r = await fetch(API + path, opt); }
+  catch(e){ throw new Error('เชื่อมต่อระบบไม่ได้ กรุณาตรวจสอบอินเทอร์เน็ตแล้วลองใหม่'); }
+  let j = null; try { j = await r.json(); } catch(e){}
+  if(!r.ok){
+    const d = j && j.detail;
+    const err = new Error(typeof d === 'string' ? d : (d && d.message) || 'เกิดข้อผิดพลาด (' + r.status + ')');
+    err.status = r.status; err.detail = d; throw err;
+  }
+  return j;
+}
+
+/* ---------------- หน้าเลือกสาขา ---------------- */
+async function goStores(){
+  STORE = null; ITEMS = []; $('#bar').hidden = true; $('#hBtn').hidden = true; $('#hSub').textContent = 'Store Asset Survey';
+  $('#app').innerHTML = '<div class="empty">กำลังโหลดรายการสาขา…</div>';
+  try{
+    const d = await api('/stores'); STORES = d.stores; ROUND = d.round;
+  }catch(e){ $('#app').innerHTML = '<div class="card note">' + esc(e.message) + '</div><button class="btn" onclick="goStores()">ลองใหม่</button>'; return; }
+  renderStores('');
+}
+const STATE_TXT = {not_started:'ยังไม่เริ่ม', in_progress:'กำลังกรอก', submitted:'ส่งแล้ว', returned:'ถูกส่งกลับ'};
+function renderStores(q){
+  let html = '<h1>เลือกสาขาของคุณ</h1>';
+  if(!ROUND){ $('#app').innerHTML = html + '<div class="card empty">ขณะนี้ยังไม่เปิดรอบสำรวจ<br>กรุณารอประกาศจากฝ่ายตรวจสอบ</div>'; return; }
+  html += '<p class="m">' + esc(ROUND.name) + ' · กำหนดส่ง ' + esc(ROUND.due_date) + '</p>';
+  html += '<input type="search" id="q" placeholder="พิมพ์รหัสสาขา 5 หลัก หรือชื่อสาขา" inputmode="search" autocomplete="off" value="' + esc(q) + '">';
+  html += '<div id="list"></div>';
+  $('#app').innerHTML = html;
+  const inp = $('#q'); inp.oninput = () => paintList(inp.value); paintList(q);
+  const last = store('lastStore'); if(last && !q){ const s = STORES.find(x => x.store_code === last); if(s) $('#list').insertAdjacentHTML('beforebegin', '<p class="m" style="margin-top:12px">สาขาล่าสุดของเครื่องนี้</p><button class="srow" onclick="openStore(\'' + s.store_code + '\')">' + rowInner(s) + '</button>'); }
+}
+function rowInner(s){ return '<span class="c">' + esc(s.store_code) + '</span><span class="n">' + esc(s.name) + '</span><span class="badge b-' + s.state + '">' + STATE_TXT[s.state] + '</span>'; }
+function paintList(q){
+  q = q.trim().toLowerCase();
+  const rows = STORES.filter(s => !q || s.store_code.includes(q) || s.name.toLowerCase().includes(q)).slice(0, 60);
+  $('#list').innerHTML = rows.length ? rows.map(s => '<button class="srow" onclick="openStore(\'' + s.store_code + '\')">' + rowInner(s) + '</button>').join('') : '<div class="empty">ไม่พบสาขาที่ค้นหา</div>';
+}
+
+/* ---------------- หน้ากรอก ---------------- */
+async function openStore(code){
+  $('#app').innerHTML = '<div class="empty">กำลังโหลด…</div>';
+  try{ const d = await api('/stores/' + code + '/state'); STORE = d.store; ITEMS = d.items; ROUND = d.round; }
+  catch(e){ toast(e.message, 4000); return goStores(); }
+  store('lastStore', code);
+  $('#hBtn').hidden = false; $('#hSub').textContent = STORE.store_code + ' · ' + STORE.name;
+  renderForm();
+}
+const isDone = i => i.status === 'submitted' || i.status === 'verified';
+const isReady = i => !i.has_device || !!(i.serial || i.photo_url);
+function renderForm(){
+  const poss = [...new Set(ITEMS.map(i => i.pos_no))];
+  const locked = ITEMS.every(isDone);
+  let html = '<h1>ถ่ายรูปป้าย Serial อุปกรณ์</h1><p class="m">ถ่ายรูปป้าย Serial ของอุปกรณ์แต่ละชิ้น จะพิมพ์เลข Serial เพิ่มหรือไม่ก็ได้ ถ้าไม่มีอุปกรณ์ชนิดนั้นให้เลือก "ไม่มีอุปกรณ์"</p>';
+  if(locked) html += '<div class="card" style="background:#dff3e6;border-color:#b7e2c6">ส่งผลสำรวจแล้ว ขอบคุณครับ/ค่ะ ฝ่ายตรวจสอบจะตรวจและแจ้งกลับหากต้องแก้ไข</div>';
+  poss.forEach(p => {
+    html += '<div class="pos">เครื่อง POS ชุดที่ ' + p + '</div>';
+    ITEMS.filter(i => i.pos_no === p).forEach(i => html += devCard(i));
+  });
+  if(!locked && poss.length < 20) html += '<button class="btn sec" style="width:100%;margin-top:6px" onclick="addPos()">+ เพิ่มเครื่อง POS อีกชุด</button>';
+  $('#app').innerHTML = html;
+  paintBar();
+}
+function devCard(i){
+  const t = TYPES[i.asset_type], done = isDone(i), ready = isReady(i), key = i.pos_no + '/' + i.asset_type;
+  const cls = 'card dev ' + (done ? 'locked ready' : (ready ? 'ready' : 'todo'));
+  let h = '<div class="' + cls + '" id="d-' + i.pos_no + '-' + i.asset_type + '"><h3>' + esc(t.name) + '</h3>';
+  if(i.status === 'returned' && i.hq_note) h += '<div class="note">ฝ่ายตรวจสอบส่งกลับ: ' + esc(i.hq_note) + '</div>';
+  h += '<div class="seg"><button class="' + (i.has_device ? 'on' : '') + '" ' + (done ? 'disabled' : '') + ' onclick="setHas(' + i.pos_no + ',\'' + i.asset_type + '\',true)">มีอุปกรณ์</button>' +
+       '<button class="' + (!i.has_device ? 'on' : '') + '" ' + (done ? 'disabled' : '') + ' onclick="setHas(' + i.pos_no + ',\'' + i.asset_type + '\',false)">ไม่มีอุปกรณ์</button></div>';
+  if(i.has_device){
+    h += '<p class="hint">' + esc(t.hint) + '</p><div class="photo">' +
+         (i.photo_url ? '<img src="' + esc(i.photo_url) + '" alt="รูปป้าย Serial">' : '<div style="width:84px;height:84px;border-radius:10px;border:1.5px dashed var(--line);display:flex;align-items:center;justify-content:center;color:var(--mut);font-size:12px;text-align:center">ยังไม่มีรูป</div>') +
+         (done ? '' : '<label class="btn sec" style="cursor:pointer">' + (i.photo_url ? 'ถ่ายใหม่' : '📷 ถ่ายรูปป้าย') + '<input type="file" accept="image/*" capture="environment" hidden onchange="pickPhoto(' + i.pos_no + ',\'' + i.asset_type + '\',this)"></label>') + '</div>';
+    h += '<label class="lbl">เลข Serial (ไม่บังคับ)</label><input type="text" autocapitalize="characters" autocomplete="off" spellcheck="false" maxlength="60" value="' + esc(i.serial || '') + '" ' + ((done || i.serial_source === 'hq') ? 'disabled' : '') + ' onchange="saveSerial(' + i.pos_no + ',\'' + i.asset_type + '\',this.value)" placeholder="พิมพ์เลข Serial ถ้าอ่านออก">';
+    if(i.serial_source === 'hq') h += '<p class="hint" style="margin-top:6px">ฝ่ายตรวจสอบกรอกเลข Serial จากรูปให้แล้ว</p>';
+  }
+  return h + '</div>';
+}
+function paintBar(){
+  const todo = ITEMS.filter(i => !isDone(i));
+  const bar = $('#bar');
+  if(!todo.length){ bar.hidden = true; return; }
+  const ready = todo.filter(isReady).length;
+  bar.hidden = false; $('#barP').textContent = 'พร้อมแล้ว ' + ready + ' จาก ' + todo.length + ' รายการ';
+  $('#barBtn').disabled = ready !== todo.length;
+}
+function find(pos, type){ return ITEMS.find(i => i.pos_no === pos && i.asset_type === type); }
+async function guard(fn){
+  BUSY++;
+  try{ return await fn(); } catch(e){ toast(e.message, 4500); await refresh(); } finally { BUSY--; }
+}
+async function refresh(){ try{ const d = await api('/stores/' + STORE.store_code + '/state'); ITEMS = d.items; renderForm(); }catch(e){ toast(e.message, 4000); } }
+function putItem(i, patch){
+  const body = Object.assign({has_device: i.has_device, remark: i.remark || null}, patch);
+  return api('/stores/' + STORE.store_code + '/items/' + i.pos_no + '/' + i.asset_type, {method:'PUT', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body)});
+}
+function setHas(pos, type, has){
+  const i = find(pos, type);
+  if(i.has_device === has) return;
+  if(!has && (i.photo_url || i.serial) && !confirm('เลือก "ไม่มีอุปกรณ์" จะลบรูปและเลข Serial ที่กรอกไว้ ต้องการดำเนินการต่อ?')) return;
+  guard(async () => { await putItem(i, {has_device: has}); await refresh(); });
+}
+function saveSerial(pos, type, v){
+  const i = find(pos, type);
+  guard(async () => { await putItem(i, {has_device: true, serial: v.trim() || null}); await refresh(); });
+}
+function addPos(){ guard(async () => { await api('/stores/' + STORE.store_code + '/pos', {method:'POST'}); await refresh(); window.scrollTo({top: document.body.scrollHeight, behavior:'smooth'}); }); }
+
+/* ย่อรูปก่อนส่ง (ด้านยาวไม่เกิน 1600px, JPEG) */
+function shrink(file){
+  return new Promise((res, rej) => {
+    const url = URL.createObjectURL(file), img = new Image();
+    img.onload = () => {
+      const k = Math.min(1, 1600 / Math.max(img.width, img.height)), c = document.createElement('canvas');
+      c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url);
+      c.toBlob(b => b ? res(b) : rej(new Error('ย่อรูปไม่สำเร็จ')), 'image/jpeg', 0.82);
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); rej(new Error('เปิดรูปนี้ไม่ได้ กรุณาถ่ายใหม่')); };
+    img.src = url;
+  });
+}
+async function pickPhoto(pos, type, inp){
+  const f = inp.files && inp.files[0]; if(!f) return;
+  const i = find(pos, type), card = document.getElementById('d-' + pos + '-' + type);
+  if(card) card.style.opacity = .55;
+  guard(async () => {
+    const blob = await shrink(f), fd = new FormData(); fd.append('file', blob, 'photo.jpg');
+    await api('/stores/' + STORE.store_code + '/items/' + pos + '/' + type + '/photo', {method:'POST', body: fd});
+    await refresh(); toast('บันทึกรูปแล้ว', 1500);
+  });
+}
+
+/* ---------------- ส่งผล ---------------- */
+function openSubmit(){
+  const d = document.createElement('div'); d.className = 'dlg'; d.id = 'dlg';
+  d.innerHTML = '<div><h1 style="margin-top:0">ยืนยันการส่งผลสำรวจ</h1><p class="m">หลังส่งแล้วจะแก้ไขเองไม่ได้ จนกว่าฝ่ายตรวจสอบจะส่งกลับ</p>' +
+    '<label class="lbl">ชื่อผู้ตรวจนับ</label><input type="text" id="cb" maxlength="80" placeholder="ชื่อ-นามสกุล หรือชื่อเล่น" value="' + esc(store('countedBy') || '') + '">' +
+    '<div style="display:flex;gap:10px;margin-top:14px"><button class="btn sec" style="flex:1" onclick="closeDlg()">ยกเลิก</button><button class="btn" style="flex:1" id="okBtn" onclick="doSubmit()">ส่งผลสำรวจ</button></div></div>';
+  document.body.appendChild(d); setTimeout(() => $('#cb').focus(), 50);
+}
+function closeDlg(){ const d = $('#dlg'); if(d) d.remove(); }
+async function doSubmit(){
+  const name = $('#cb').value.trim();
+  if(name.length < 2) return toast('กรุณากรอกชื่อผู้ตรวจนับ');
+  $('#okBtn').disabled = true; store('countedBy', name);
+  try{
+    await api('/stores/' + STORE.store_code + '/submit', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({counted_by: name})});
+    closeDlg(); await refresh(); window.scrollTo({top:0, behavior:'smooth'}); toast('ส่งผลสำรวจเรียบร้อย', 3500);
+  }catch(e){
+    closeDlg();
+    if(e.status === 422 && e.detail && e.detail.incomplete){ toast('ยังมีบางรายการไม่ครบ กรุณาตรวจสอบ', 4500); await refresh(); }
+    else toast(e.message, 4500);
+  }
+}
+window.addEventListener('beforeunload', e => { if(BUSY > 0){ e.preventDefault(); e.returnValue = ''; } });
+goStores();
+</script>
+</body>
+</html>

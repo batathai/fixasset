@@ -1,0 +1,639 @@
+"""Store Computer Asset Survey API (Phase 1)
+
+- สาขาเลือกรหัสสาขาอย่างเดียว (ไม่มีรหัสผ่าน) -> ป้องกันด้วย rate limit + audit log + HQ ตรวจก่อนเชื่อถือ
+- ฝั่ง HQ ตรวจ token ผ่าน Supabase ของ Payslip (app_metadata.role = editor/viewer)
+- อ่านตาราง assets ผ่าน view survey_register_v เท่านั้น ไม่แก้ assets
+"""
+import collections
+import contextlib
+import datetime
+import hashlib
+import io
+import os
+import re
+import threading
+import time
+from typing import Optional
+
+import psycopg2
+import psycopg2.extras
+import psycopg2.pool
+import requests
+from fastapi import Depends, FastAPI, File, Header, HTTPException, Request, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, Field
+
+VERSION = "0.1.0"
+ASSET_TYPES = ["all_in_one", "scanner", "printer_tm80", "cash_drawer", "ups"]
+MAX_PHOTO_BYTES = 8 * 1024 * 1024
+MAX_POS = 20
+
+app = FastAPI(title="Store Survey API", version=VERSION)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[o.strip() for o in os.environ.get("ALLOWED_ORIGINS", "").split(",") if o.strip()],
+    allow_methods=["GET", "POST", "PUT"],
+    allow_headers=["Authorization", "Content-Type"],
+)
+
+# ---------------------------------------------------------------- DB
+_pool = None
+_pool_lock = threading.Lock()
+
+
+def _get_pool():
+    global _pool
+    with _pool_lock:
+        if _pool is None:
+            _pool = psycopg2.pool.ThreadedConnectionPool(1, 8, os.environ["DATABASE_URL"])
+        return _pool
+
+
+@contextlib.contextmanager
+def db():
+    pool = _get_pool()
+    conn = pool.getconn()
+    try:
+        with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+            yield cur
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        pool.putconn(conn)
+
+
+def audit(cur, actor: str, action: str, store_code: Optional[str], detail: Optional[dict] = None):
+    cur.execute(
+        "INSERT INTO survey_audit_log(store_code, actor, action, detail) VALUES (%s,%s,%s,%s)",
+        (store_code, actor, action, psycopg2.extras.Json(detail or {})),
+    )
+
+
+# ---------------------------------------------------------------- rate limit
+class Limiter:
+    def __init__(self):
+        self.h = collections.defaultdict(collections.deque)
+        self.lock = threading.Lock()
+
+    def hit(self, key: str, limit: int, window: int = 60):
+        now = time.monotonic()
+        with self.lock:
+            if len(self.h) > 20000:
+                self.h.clear()
+            q = self.h[key]
+            while q and now - q[0] > window:
+                q.popleft()
+            if len(q) >= limit:
+                raise HTTPException(429, "ส่งคำขอถี่เกินไป กรุณารอสักครู่แล้วลองใหม่")
+            q.append(now)
+
+
+LIM = Limiter()
+
+
+def client_ip(request: Request) -> str:
+    xff = request.headers.get("x-forwarded-for")
+    if xff:
+        return xff.split(",")[0].strip()
+    return request.client.host if request.client else "unknown"
+
+
+# ---------------------------------------------------------------- helpers
+def current_round(cur):
+    cur.execute("SELECT id, name, start_date, due_date FROM survey_rounds WHERE status='open' LIMIT 1")
+    r = cur.fetchone()
+    if not r:
+        raise HTTPException(409, "ยังไม่มีรอบสำรวจที่เปิดอยู่")
+    return r
+
+
+def clean_serial(s: Optional[str]) -> Optional[str]:
+    if s is None:
+        return None
+    s = re.sub(r"\s+", "", s.strip()).upper()
+    return s or None
+
+
+def set_serial(cur, sub_id: int, serial: Optional[str], source: Optional[str]):
+    if serial is None:
+        cur.execute(
+            "UPDATE survey_submissions SET serial_confirmed=NULL, serial_norm=NULL, serial_source=NULL, "
+            "match_result='pending', matched_asset_id=NULL, updated_at=now() WHERE id=%s",
+            (sub_id,),
+        )
+    else:
+        cur.execute(
+            "UPDATE survey_submissions SET serial_confirmed=%s, serial_norm=survey_norm(%s), serial_source=%s, "
+            "match_result='pending', matched_asset_id=NULL, updated_at=now() WHERE id=%s",
+            (serial, serial, source, sub_id),
+        )
+
+
+def run_match(cur, sub_id: int):
+    """จับคู่ Serial ของแถวนี้กับ Register -> ไม่แก้ assets"""
+    cur.execute(
+        "SELECT id, round_id, store_code, serial_norm, has_device FROM survey_submissions WHERE id=%s", (sub_id,)
+    )
+    s = cur.fetchone()
+    if not s or not s["has_device"] or not s["serial_norm"]:
+        cur.execute("UPDATE survey_submissions SET match_result='pending', matched_asset_id=NULL WHERE id=%s", (sub_id,))
+        return "pending"
+    cur.execute(
+        "SELECT COUNT(*) AS n FROM survey_submissions WHERE round_id=%s AND serial_norm=%s AND id<>%s "
+        "AND has_device AND status IN ('submitted','verified')",
+        (s["round_id"], s["serial_norm"], sub_id),
+    )
+    dup = cur.fetchone()["n"] > 0
+    cur.execute("SELECT asset_id, store_code FROM survey_register_v WHERE serial_norm=%s", (s["serial_norm"],))
+    regs = cur.fetchall()
+    asset_id = None
+    if dup:
+        result = "duplicate"
+    elif not regs:
+        result = "not_in_register"
+    else:
+        same = [r for r in regs if r["store_code"] == s["store_code"]]
+        if same:
+            result, asset_id = "match", same[0]["asset_id"]
+        else:
+            result, asset_id = "branch_mismatch", regs[0]["asset_id"]
+    cur.execute(
+        "UPDATE survey_submissions SET match_result=%s, matched_asset_id=%s, updated_at=now() WHERE id=%s",
+        (result, asset_id, sub_id),
+    )
+    return result
+
+
+def sniff_image(b: bytes) -> Optional[str]:
+    if b[:3] == b"\xff\xd8\xff":
+        return "jpg"
+    if b[:8] == b"\x89PNG\r\n\x1a\n":
+        return "png"
+    if b[:4] == b"RIFF" and b[8:12] == b"WEBP":
+        return "webp"
+    return None
+
+
+def _cld_sign(params: dict) -> str:
+    base = "&".join(f"{k}={v}" for k, v in sorted(params.items()))
+    return hashlib.sha1((base + os.environ["CLOUDINARY_API_SECRET"]).encode()).hexdigest()
+
+
+def cloud_upload(data: bytes, public_id: str) -> dict:
+    ts = int(time.time())
+    sig = _cld_sign({"public_id": public_id, "timestamp": ts})
+    r = requests.post(
+        f"https://api.cloudinary.com/v1_1/{os.environ['CLOUDINARY_CLOUD_NAME']}/image/upload",
+        data={"api_key": os.environ["CLOUDINARY_API_KEY"], "timestamp": ts, "public_id": public_id, "signature": sig},
+        files={"file": ("photo", data)},
+        timeout=40,
+    )
+    if r.status_code != 200:
+        raise HTTPException(502, "อัปโหลดรูปไม่สำเร็จ กรุณาลองใหม่")
+    j = r.json()
+    return {"url": j["secure_url"], "public_id": j["public_id"]}
+
+
+def cloud_destroy(public_id: Optional[str]):
+    if not public_id:
+        return
+    try:
+        ts = int(time.time())
+        sig = _cld_sign({"public_id": public_id, "timestamp": ts})
+        requests.post(
+            f"https://api.cloudinary.com/v1_1/{os.environ['CLOUDINARY_CLOUD_NAME']}/image/destroy",
+            data={"api_key": os.environ["CLOUDINARY_API_KEY"], "timestamp": ts, "public_id": public_id, "signature": sig},
+            timeout=15,
+        )
+    except Exception:
+        pass  # ลบรูปเก่าไม่สำเร็จไม่ควรทำให้คำขอหลักล้ม
+
+
+# ---------------------------------------------------------------- store side (ไม่มีรหัสผ่าน)
+def store_ctx(store_code: str, request: Request):
+    if not re.fullmatch(r"\d{5}", store_code):
+        raise HTTPException(400, "รหัสสาขาต้องเป็นตัวเลข 5 หลัก")
+    ip = client_ip(request)
+    LIM.hit(f"ip:{ip}", 120)
+    LIM.hit(f"st:{store_code}", 300)
+    with db() as cur:
+        cur.execute("SELECT store_code, name, zone_code FROM survey_stores WHERE store_code=%s AND in_scope", (store_code,))
+        st = cur.fetchone()
+    if not st:
+        raise HTTPException(404, "ไม่พบสาขานี้ในรายการสำรวจ")
+    return {"store_code": st["store_code"], "name": st["name"], "zone": st["zone_code"], "ip": ip}
+
+
+@app.get("/health")
+def health():
+    return {"status": "ok", "version": VERSION}
+
+
+@app.get("/stores")
+def list_stores(request: Request):
+    """หน้าแรก: รายการสาขาที่ in_scope + สถานะในรอบที่เปิดอยู่ (เห็นแค่รหัส/ชื่อ/สถานะ)"""
+    LIM.hit(f"ip:{client_ip(request)}", 60)
+    with db() as cur:
+        cur.execute("SELECT id, name, due_date FROM survey_rounds WHERE status='open' LIMIT 1")
+        rnd = cur.fetchone()
+        prog = {}
+        if rnd:
+            cur.execute(
+                "SELECT store_code, COUNT(*) AS n, "
+                "COUNT(*) FILTER (WHERE status IN ('submitted','verified')) AS done, "
+                "COUNT(*) FILTER (WHERE status='returned') AS returned "
+                "FROM survey_submissions WHERE round_id=%s GROUP BY store_code",
+                (rnd["id"],),
+            )
+            prog = {r["store_code"]: r for r in cur.fetchall()}
+        cur.execute("SELECT store_code, name, zone_code FROM survey_stores WHERE in_scope ORDER BY store_code")
+        out = []
+        for s in cur.fetchall():
+            p = prog.get(s["store_code"])
+            if not p:
+                state = "not_started"
+            elif p["returned"]:
+                state = "returned"
+            elif p["done"] == p["n"]:
+                state = "submitted"
+            else:
+                state = "in_progress"
+            out.append({"store_code": s["store_code"], "name": s["name"], "zone": s["zone_code"], "state": state})
+    return {"round": rnd and {"id": rnd["id"], "name": rnd["name"], "due_date": rnd["due_date"]}, "stores": out}
+
+
+def _items(cur, round_id, store_code):
+    cur.execute(
+        "SELECT id, pos_no, asset_type, has_device, serial_confirmed AS serial, serial_source, photo_url, remark, "
+        "match_result, status, hq_note FROM survey_submissions WHERE round_id=%s AND store_code=%s "
+        "ORDER BY pos_no, array_position(%s::text[], asset_type)",
+        (round_id, store_code, ASSET_TYPES),
+    )
+    return cur.fetchall()
+
+
+def _add_pos(cur, round_id, store_code, pos_no):
+    for t in ASSET_TYPES:
+        cur.execute(
+            "INSERT INTO survey_submissions(round_id, store_code, pos_no, asset_type) VALUES (%s,%s,%s,%s) "
+            "ON CONFLICT DO NOTHING",
+            (round_id, store_code, pos_no, t),
+        )
+
+
+@app.get("/stores/{store_code}/state")
+def store_state(ctx=Depends(store_ctx)):
+    with db() as cur:
+        rnd = current_round(cur)
+        cur.execute("SELECT 1 FROM survey_submissions WHERE round_id=%s AND store_code=%s LIMIT 1", (rnd["id"], ctx["store_code"]))
+        if not cur.fetchone():
+            _add_pos(cur, rnd["id"], ctx["store_code"], 1)
+            audit(cur, f"store:{ctx['store_code']}@{ctx['ip']}", "start", ctx["store_code"], {"round": rnd["id"]})
+        items = _items(cur, rnd["id"], ctx["store_code"])
+    return {"store": {"store_code": ctx["store_code"], "name": ctx["name"]}, "round": rnd, "items": items}
+
+
+class ItemIn(BaseModel):
+    has_device: bool
+    serial: Optional[str] = Field(None, max_length=60)
+    remark: Optional[str] = Field(None, max_length=500)
+
+
+def _lock_item(cur, store_code, pos_no, asset_type):
+    rnd = current_round(cur)
+    if asset_type not in ASSET_TYPES:
+        raise HTTPException(400, "ประเภทอุปกรณ์ไม่ถูกต้อง")
+    cur.execute(
+        "SELECT * FROM survey_submissions WHERE round_id=%s AND store_code=%s AND pos_no=%s AND asset_type=%s FOR UPDATE",
+        (rnd["id"], store_code, pos_no, asset_type),
+    )
+    row = cur.fetchone()
+    if not row:
+        raise HTTPException(404, "ไม่พบรายการนี้")
+    if row["status"] not in ("draft", "returned"):
+        raise HTTPException(409, "รายการนี้ส่งแล้ว แก้ไขไม่ได้ (รอ HQ ตรวจหรือส่งกลับ)")
+    return rnd, row
+
+
+@app.put("/stores/{store_code}/items/{pos_no}/{asset_type}")
+def save_item(pos_no: int, asset_type: str, body: ItemIn, ctx=Depends(store_ctx)):
+    actor = f"store:{ctx['store_code']}@{ctx['ip']}"
+    old_photo = None
+    with db() as cur:
+        rnd, row = _lock_item(cur, ctx["store_code"], pos_no, asset_type)
+        if not body.has_device:
+            old_photo = row["photo_public_id"]
+            cur.execute(
+                "UPDATE survey_submissions SET has_device=false, serial_ocr=NULL, serial_confirmed=NULL, serial_norm=NULL, "
+                "serial_source=NULL, photo_url=NULL, photo_public_id=NULL, match_result='pending', matched_asset_id=NULL, "
+                "remark=%s, updated_at=now() WHERE id=%s",
+                (body.remark, row["id"]),
+            )
+        else:
+            cur.execute("UPDATE survey_submissions SET has_device=true, remark=%s, updated_at=now() WHERE id=%s",
+                        (body.remark, row["id"]))
+            if "serial" in body.model_fields_set and row["serial_source"] != "hq":
+                set_serial(cur, row["id"], clean_serial(body.serial), "store")
+        audit(cur, actor, "save_item", ctx["store_code"], {"pos": pos_no, "type": asset_type, "has_device": body.has_device})
+    cloud_destroy(old_photo)
+    return {"ok": True}
+
+
+@app.post("/stores/{store_code}/items/{pos_no}/{asset_type}/photo")
+def upload_photo(pos_no: int, asset_type: str, file: UploadFile = File(...), ctx=Depends(store_ctx)):
+    LIM.hit(f"photo:{ctx['ip']}", 40)
+    data = file.file.read(MAX_PHOTO_BYTES + 1)
+    if len(data) > MAX_PHOTO_BYTES:
+        raise HTTPException(413, "รูปใหญ่เกิน 8 MB")
+    if not sniff_image(data):
+        raise HTTPException(415, "รับเฉพาะรูป JPG, PNG หรือ WEBP")
+    actor = f"store:{ctx['store_code']}@{ctx['ip']}"
+    with db() as cur:
+        rnd, row = _lock_item(cur, ctx["store_code"], pos_no, asset_type)
+    pid = f"store-survey/{ctx['store_code']}/{rnd['id']}/{pos_no}_{asset_type}_{int(time.time())}"
+    up = cloud_upload(data, pid)
+    with db() as cur:
+        rnd, row = _lock_item(cur, ctx["store_code"], pos_no, asset_type)
+        cur.execute(
+            "UPDATE survey_submissions SET has_device=true, photo_url=%s, photo_public_id=%s, updated_at=now() WHERE id=%s",
+            (up["url"], up["public_id"], row["id"]),
+        )
+        audit(cur, actor, "photo", ctx["store_code"], {"pos": pos_no, "type": asset_type, "public_id": up["public_id"]})
+    cloud_destroy(row["photo_public_id"])
+    return {"ok": True, "photo_url": up["url"]}
+
+
+@app.post("/stores/{store_code}/pos")
+def add_pos(ctx=Depends(store_ctx)):
+    with db() as cur:
+        rnd = current_round(cur)
+        cur.execute("SELECT COALESCE(MAX(pos_no),0) AS m FROM survey_submissions WHERE round_id=%s AND store_code=%s",
+                    (rnd["id"], ctx["store_code"]))
+        nxt = cur.fetchone()["m"] + 1
+        if nxt > MAX_POS:
+            raise HTTPException(409, f"เพิ่มได้สูงสุด {MAX_POS} ชุด")
+        _add_pos(cur, rnd["id"], ctx["store_code"], nxt)
+        audit(cur, f"store:{ctx['store_code']}@{ctx['ip']}", "add_pos", ctx["store_code"], {"pos": nxt})
+    return {"ok": True, "pos_no": nxt}
+
+
+class SubmitIn(BaseModel):
+    counted_by: str = Field(..., min_length=2, max_length=80)
+
+
+@app.post("/stores/{store_code}/submit")
+def submit(body: SubmitIn, ctx=Depends(store_ctx)):
+    actor = f"store:{ctx['store_code']}@{ctx['ip']}"
+    with db() as cur:
+        rnd = current_round(cur)
+        cur.execute(
+            "SELECT id, pos_no, asset_type, has_device, serial_confirmed, photo_url, status FROM survey_submissions "
+            "WHERE round_id=%s AND store_code=%s FOR UPDATE",
+            (rnd["id"], ctx["store_code"]),
+        )
+        rows = cur.fetchall()
+        if not rows:
+            raise HTTPException(409, "ยังไม่มีรายการให้ส่ง")
+        todo = [r for r in rows if r["status"] in ("draft", "returned")]
+        if not todo:
+            raise HTTPException(409, "ส่งครบแล้ว")
+        incomplete = [{"pos_no": r["pos_no"], "asset_type": r["asset_type"]} for r in todo
+                      if r["has_device"] and not r["serial_confirmed"] and not r["photo_url"]]
+        if incomplete:
+            raise HTTPException(422, {"message": "ยังมีรายการที่ไม่มีรูปหรือเลข Serial (หรือยังไม่ได้เลือกว่าไม่มีอุปกรณ์)",
+                                      "incomplete": incomplete})
+        ids = [r["id"] for r in todo]
+        cur.execute(
+            "UPDATE survey_submissions SET status='submitted', counted_by=%s, submitted_by=%s, submitted_at=now(), "
+            "hq_note=NULL, updated_at=now() WHERE id = ANY(%s)",
+            (body.counted_by.strip(), actor, ids),
+        )
+        results = collections.Counter(run_match(cur, i) for i in ids)
+        audit(cur, actor, "submit", ctx["store_code"], {"rows": len(ids), "counted_by": body.counted_by.strip(),
+                                                         "match": dict(results)})
+    return {"ok": True, "submitted": len(ids), "match": dict(results)}
+
+
+# ---------------------------------------------------------------- HQ (Supabase token)
+_tok_cache = {}
+
+
+def hq_user(authorization: Optional[str] = Header(None)):
+    if not authorization or not authorization.lower().startswith("bearer "):
+        raise HTTPException(401, "ต้องเข้าสู่ระบบ")
+    token = authorization[7:].strip()
+    hit = _tok_cache.get(token)
+    if hit and time.time() - hit["t"] < 60:
+        return hit["u"]
+    try:
+        r = requests.get(
+            os.environ["SUPABASE_URL"].rstrip("/") + "/auth/v1/user",
+            headers={"apikey": os.environ["SUPABASE_ANON_KEY"], "Authorization": f"Bearer {token}"},
+            timeout=8,
+        )
+    except requests.RequestException:
+        raise HTTPException(503, "ตรวจสอบสิทธิ์ไม่ได้ในขณะนี้")
+    if r.status_code != 200:
+        raise HTTPException(401, "token ไม่ถูกต้องหรือหมดอายุ")
+    j = r.json()
+    role = (j.get("app_metadata") or {}).get("role")
+    if role not in ("editor", "viewer"):
+        raise HTTPException(403, "ไม่มีสิทธิ์ฝั่ง HQ")
+    u = {"email": j.get("email") or j.get("id"), "role": role}
+    if len(_tok_cache) > 500:
+        _tok_cache.clear()
+    _tok_cache[token] = {"u": u, "t": time.time()}
+    return u
+
+
+def hq_editor(u=Depends(hq_user)):
+    if u["role"] != "editor":
+        raise HTTPException(403, "ต้องเป็น editor")
+    return u
+
+
+class RoundIn(BaseModel):
+    name: str = Field(..., min_length=2, max_length=100)
+    start_date: datetime.date
+    due_date: datetime.date
+
+
+@app.get("/hq/rounds")
+def hq_rounds(u=Depends(hq_user)):
+    with db() as cur:
+        cur.execute("SELECT id, name, start_date, due_date, status, created_by, created_at FROM survey_rounds ORDER BY id DESC")
+        return cur.fetchall()
+
+
+@app.post("/hq/rounds")
+def hq_create_round(body: RoundIn, u=Depends(hq_editor)):
+    if body.due_date < body.start_date:
+        raise HTTPException(400, "วันครบกำหนดต้องไม่ก่อนวันเริ่ม")
+    with db() as cur:
+        cur.execute("INSERT INTO survey_rounds(name,start_date,due_date,created_by) VALUES (%s,%s,%s,%s) RETURNING id",
+                    (body.name, body.start_date, body.due_date, u["email"]))
+        rid = cur.fetchone()["id"]
+        audit(cur, u["email"], "create_round", None, {"round": rid})
+    return {"id": rid}
+
+
+@app.post("/hq/rounds/{round_id}/{action}")
+def hq_round_action(round_id: int, action: str, u=Depends(hq_editor)):
+    if action not in ("open", "close"):
+        raise HTTPException(404)
+    with db() as cur:
+        try:
+            cur.execute("UPDATE survey_rounds SET status=%s WHERE id=%s RETURNING id",
+                        ("open" if action == "open" else "closed", round_id))
+        except psycopg2.errors.UniqueViolation:
+            raise HTTPException(409, "มีรอบที่เปิดอยู่แล้ว ปิดรอบนั้นก่อน")
+        if not cur.fetchone():
+            raise HTTPException(404, "ไม่พบรอบ")
+        audit(cur, u["email"], f"round_{action}", None, {"round": round_id})
+    return {"ok": True}
+
+
+@app.get("/hq/summary")
+def hq_summary(round_id: int, u=Depends(hq_user)):
+    with db() as cur:
+        cur.execute(
+            "SELECT s.store_code, s.name, s.zone_code, "
+            "COUNT(x.id) AS rows, "
+            "COUNT(x.id) FILTER (WHERE x.status='draft') AS draft, "
+            "COUNT(x.id) FILTER (WHERE x.status='submitted') AS submitted, "
+            "COUNT(x.id) FILTER (WHERE x.status='verified') AS verified, "
+            "COUNT(x.id) FILTER (WHERE x.status='returned') AS returned, "
+            "COUNT(x.id) FILTER (WHERE x.has_device AND x.serial_confirmed IS NULL AND x.photo_url IS NOT NULL) AS need_serial, "
+            "COUNT(x.id) FILTER (WHERE x.match_result IN ('branch_mismatch','not_in_register','duplicate')) AS issues "
+            "FROM survey_stores s LEFT JOIN survey_submissions x ON x.store_code=s.store_code AND x.round_id=%s "
+            "WHERE s.in_scope GROUP BY s.store_code, s.name, s.zone_code ORDER BY s.store_code",
+            (round_id,),
+        )
+        return cur.fetchall()
+
+
+@app.get("/hq/stores/{store_code}")
+def hq_store(store_code: str, round_id: int, u=Depends(hq_user)):
+    with db() as cur:
+        cur.execute("SELECT store_code, name, zone_code FROM survey_stores WHERE store_code=%s", (store_code,))
+        st = cur.fetchone()
+        if not st:
+            raise HTTPException(404, "ไม่พบสาขา")
+        cur.execute(
+            "SELECT x.id, x.pos_no, x.asset_type, x.has_device, x.serial_confirmed AS serial, x.serial_source, x.photo_url, "
+            "x.remark, x.match_result, x.matched_asset_id, r.asset_code, x.status, x.counted_by, x.submitted_at, "
+            "x.verified_by, x.verified_at, x.hq_note FROM survey_submissions x "
+            "LEFT JOIN survey_register_v r ON r.asset_id = x.matched_asset_id "
+            "WHERE x.round_id=%s AND x.store_code=%s ORDER BY x.pos_no, array_position(%s::text[], x.asset_type)",
+            (round_id, store_code, ASSET_TYPES),
+        )
+        return {"store": st, "items": cur.fetchall()}
+
+
+@app.get("/hq/issues")
+def hq_issues(round_id: int, u=Depends(hq_user)):
+    with db() as cur:
+        cur.execute(
+            "SELECT x.id, x.store_code, s.name, x.pos_no, x.asset_type, x.serial_confirmed AS serial, x.match_result, x.status "
+            "FROM survey_submissions x JOIN survey_stores s USING (store_code) "
+            "WHERE x.round_id=%s AND (x.match_result IN ('branch_mismatch','not_in_register','duplicate')) "
+            "ORDER BY x.match_result, x.store_code, x.pos_no",
+            (round_id,),
+        )
+        return cur.fetchall()
+
+
+class SerialIn(BaseModel):
+    serial: str = Field(..., min_length=3, max_length=60)
+
+
+@app.put("/hq/submissions/{sub_id}/serial")
+def hq_set_serial(sub_id: int, body: SerialIn, u=Depends(hq_editor)):
+    serial = clean_serial(body.serial)
+    with db() as cur:
+        cur.execute("SELECT id, store_code, has_device FROM survey_submissions WHERE id=%s FOR UPDATE", (sub_id,))
+        row = cur.fetchone()
+        if not row:
+            raise HTTPException(404)
+        if not row["has_device"]:
+            raise HTTPException(409, "รายการนี้สาขาแจ้งว่าไม่มีอุปกรณ์")
+        set_serial(cur, sub_id, serial, "hq")
+        result = run_match(cur, sub_id)
+        audit(cur, u["email"], "hq_set_serial", row["store_code"], {"id": sub_id, "serial": serial, "match": result})
+    return {"ok": True, "match_result": result}
+
+
+@app.post("/hq/submissions/{sub_id}/verify")
+def hq_verify(sub_id: int, u=Depends(hq_editor)):
+    with db() as cur:
+        cur.execute("SELECT id, store_code, status, has_device, serial_confirmed FROM survey_submissions WHERE id=%s FOR UPDATE", (sub_id,))
+        row = cur.fetchone()
+        if not row:
+            raise HTTPException(404)
+        if row["status"] != "submitted":
+            raise HTTPException(409, "ตรวจได้เฉพาะรายการที่สาขาส่งแล้ว")
+        if row["has_device"] and not row["serial_confirmed"]:
+            raise HTTPException(409, "ต้องพิมพ์ Serial จากรูปก่อนจึงกดตรวจแล้วได้")
+        cur.execute("UPDATE survey_submissions SET status='verified', verified_by=%s, verified_at=now(), updated_at=now() WHERE id=%s",
+                    (u["email"], sub_id))
+        audit(cur, u["email"], "verify", row["store_code"], {"id": sub_id})
+    return {"ok": True}
+
+
+class ReturnIn(BaseModel):
+    hq_note: str = Field(..., min_length=3, max_length=500)
+
+
+@app.post("/hq/submissions/{sub_id}/return")
+def hq_return(sub_id: int, body: ReturnIn, u=Depends(hq_editor)):
+    with db() as cur:
+        cur.execute("SELECT id, store_code, status FROM survey_submissions WHERE id=%s FOR UPDATE", (sub_id,))
+        row = cur.fetchone()
+        if not row:
+            raise HTTPException(404)
+        if row["status"] not in ("submitted", "verified"):
+            raise HTTPException(409, "ส่งกลับได้เฉพาะรายการที่ส่งแล้ว")
+        cur.execute("UPDATE survey_submissions SET status='returned', hq_note=%s, verified_by=NULL, verified_at=NULL, "
+                    "updated_at=now() WHERE id=%s", (body.hq_note, sub_id))
+        audit(cur, u["email"], "return", row["store_code"], {"id": sub_id, "note": body.hq_note})
+    return {"ok": True}
+
+
+@app.get("/hq/export")
+def hq_export(round_id: int, u=Depends(hq_user)):
+    from openpyxl import Workbook
+
+    with db() as cur:
+        cur.execute(
+            "SELECT x.store_code, s.name, s.zone_code, x.pos_no, x.asset_type, x.has_device, x.serial_confirmed, x.serial_source, "
+            "x.match_result, r.asset_code, x.status, x.counted_by, x.submitted_at, x.photo_url, x.remark, x.hq_note "
+            "FROM survey_submissions x JOIN survey_stores s USING (store_code) "
+            "LEFT JOIN survey_register_v r ON r.asset_id = x.matched_asset_id "
+            "WHERE x.round_id=%s ORDER BY x.store_code, x.pos_no, array_position(%s::text[], x.asset_type)",
+            (round_id, ASSET_TYPES),
+        )
+        rows = cur.fetchall()
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Survey"
+    head = ["Store", "Name", "Zone", "POS", "Type", "Has device", "Serial", "Serial by", "Match", "Asset Code",
+            "Status", "Counted by", "Submitted at", "Photo", "Remark", "HQ note"]
+    ws.append(head)
+    for r in rows:
+        ws.append([
+            r["store_code"], r["name"], r["zone_code"], r["pos_no"], r["asset_type"], "Y" if r["has_device"] else "N",
+            r["serial_confirmed"], r["serial_source"], r["match_result"], r["asset_code"], r["status"], r["counted_by"],
+            r["submitted_at"].replace(tzinfo=None) if r["submitted_at"] else None, r["photo_url"], r["remark"], r["hq_note"],
+        ])
+    ws.freeze_panes = "A2"
+    buf = io.BytesIO()
+    wb.save(buf)
+    buf.seek(0)
+    return StreamingResponse(
+        buf,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="store_survey_round_{round_id}.xlsx"'},
+    )

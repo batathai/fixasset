@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HQ · ตรวจผลสำรวจอุปกรณ์ POS</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Sarabun:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--red:#D5001C;--navy:#0B1F44;--bg:#f4f5f8;--line:#e3e6ee;--tx:#1b2333;--mut:#6b7488;--ok:#14803c;--warn:#b45309;--bad:#c01b2c}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--tx);font:14px/1.5 Inter,Sarabun,system-ui,sans-serif}
+header{position:sticky;top:0;z-index:20;background:var(--red);color:#fff;height:54px;display:flex;align-items:center;gap:12px;padding:0 18px}
+header img{height:24px}header .sep{width:1px;height:24px;background:#ffffff80}
+header .t{font-weight:700;flex:1}header .u{font-size:12px;opacity:.9}
+header button,header select{background:#ffffff26;color:#fff;border:0;border-radius:8px;padding:7px 12px;font:inherit;min-height:34px}
+header select option{color:#000}
+main{max-width:1180px;margin:0 auto;padding:18px}
+.card{background:#fff;border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:14px}
+h1{font-size:19px;margin:0 0 10px}h2{font-size:16px;margin:0 0 8px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-bottom:14px}
+.kpi{background:#fff;border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+.kpi b{display:block;font-size:24px;font-variant-numeric:tabular-nums}.kpi span{color:var(--mut);font-size:12px}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
+.tabs button{border:1.5px solid var(--line);background:#fff;border-radius:99px;padding:6px 14px;font:inherit}
+.tabs button.on{background:var(--navy);border-color:var(--navy);color:#fff}
+table{width:100%;border-collapse:collapse;background:#fff}
+th,td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:middle}
+th{background:#f0f2f7;font-size:12px;color:var(--mut)}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+tr.cl{cursor:pointer}tr.cl:hover{background:#fafbfd}
+.badge{font-size:12px;border-radius:99px;padding:2px 9px;font-weight:600;white-space:nowrap;display:inline-block}
+.m-match,.s-verified{background:#dff3e6;color:var(--ok)}
+.m-pending,.s-draft{background:#eef0f5;color:var(--mut)}
+.m-branch_mismatch,.m-duplicate,.s-returned{background:#fde3e6;color:var(--bad)}
+.m-not_in_register,.s-submitted{background:#fff4dc;color:var(--warn)}
+input,select.f{border:1.5px solid var(--line);border-radius:8px;padding:7px 10px;font:inherit;min-height:36px}
+input:focus{outline:2px solid var(--red)}
+.btn{border:0;border-radius:8px;background:var(--red);color:#fff;font:inherit;font-weight:600;padding:0 14px;min-height:36px;cursor:pointer}
+.btn.sec{background:#fff;color:var(--red);border:1.5px solid var(--red)}.btn.ok{background:var(--ok)}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.items{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:12px}
+.it{border:1px solid var(--line);border-radius:12px;padding:12px;background:#fff}
+.it img{width:100%;max-height:230px;object-fit:contain;background:#111;border-radius:8px;cursor:zoom-in;display:block;margin:8px 0}
+.mut{color:var(--mut);font-size:12px}
+.err{background:#fde3e6;color:#7d0f1c;border-radius:8px;padding:8px 12px;margin-bottom:10px}
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:24px;background:#1b2333;color:#fff;border-radius:10px;padding:10px 16px;z-index:60}
+.lb{position:fixed;inset:0;background:#000d;z-index:50;display:flex;align-items:center;justify-content:center;cursor:zoom-out}
+.lb img{max-width:96vw;max-height:94vh}
+.login{max-width:360px;margin:12vh auto}
+.login input{width:100%;margin-bottom:10px;min-height:44px}
+</style>
+</head>
+<body>
+<header>
+  <img src="assets/bata_logo_white.png" alt="Bata"><span class="sep"></span>
+  <div class="t">HQ · ตรวจผลสำรวจอุปกรณ์ POS</div>
+  <select id="rsel" hidden></select><span class="u" id="who"></span><button id="out" hidden onclick="logout()">ออกจากระบบ</button>
+</header>
+<main id="app"></main>
+<script>
+// ตั้งค่าที่นี่ (anon key ของ Supabase เป็นค่าสาธารณะโดยการออกแบบ ห้ามใส่ service key / DB URL)
+const API = (window.SURVEY_API || 'https://REPLACE-WITH-API-HOST').replace(/\/$/, '');
+const SUPABASE_URL = (window.SUPABASE_URL || 'https://hdgwhhimqugfhhwjakkb.supabase.co').replace(/\/$/, '');
+const SUPABASE_ANON_KEY = window.SUPABASE_ANON_KEY || 'REPLACE-WITH-SUPABASE-ANON-KEY';
+const TYPES = {all_in_one:'All in One', scanner:'Scanner', printer_tm80:'Printer TM-80', cash_drawer:'Cash Drawer', ups:'UPS'};
+const MATCH = {pending:'รอ Serial', match:'ตรงทะเบียน', branch_mismatch:'ผิดสาขา', not_in_register:'ไม่พบในทะเบียน', duplicate:'Serial ซ้ำ'};
+const STAT = {draft:'ร่าง', submitted:'ส่งแล้ว', verified:'ตรวจแล้ว', returned:'ส่งกลับ'};
+const $ = s => document.querySelector(s);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let TOKEN = null, ROLE = null, ROUNDS = [], RID = null, SUMMARY = [], TAB = 'all', VIEW = 'list', CUR = null;
+function ss(k, v){ try{ if(v === undefined) return sessionStorage.getItem(k); if(v === null) sessionStorage.removeItem(k); else sessionStorage.setItem(k, v);}catch(e){return null;} }
+function toast(m, ms){ const t = document.createElement('div'); t.className = 'toast'; t.textContent = m; document.body.appendChild(t); setTimeout(() => t.remove(), ms || 2800); }
+function jwtRole(t){ try{ const p = JSON.parse(atob(t.split('.')[1].replace(/-/g,'+').replace(/_/g,'/'))); return {role:(p.app_metadata||{}).role, exp:p.exp, email:p.email}; }catch(e){ return {}; } }
+const canEdit = () => ROLE === 'editor';
+
+async function api(path, opt){
+  opt = opt || {}; opt.headers = Object.assign({Authorization: 'Bearer ' + TOKEN}, opt.headers || {});
+  let r; try{ r = await fetch(API + path, opt); }catch(e){ throw new Error('เชื่อมต่อระบบไม่ได้'); }
+  if(r.status === 401){ logout(); throw new Error('หมดเวลาเข้าสู่ระบบ กรุณาเข้าใหม่'); }
+  if(opt.raw && r.ok) return r;
+  let j = null; try{ j = await r.json(); }catch(e){}
+  if(!r.ok){ const d = j && j.detail; throw new Error(typeof d === 'string' ? d : (d && d.message) || 'เกิดข้อผิดพลาด (' + r.status + ')'); }
+  return j;
+}
+
+/* ---------- login (Supabase) ---------- */
+function showLogin(msg){
+  $('#out').hidden = true; $('#rsel').hidden = true; $('#who').textContent = '';
+  $('#app').innerHTML = '<div class="card login"><h1>เข้าสู่ระบบ HQ</h1>' + (msg ? '<div class="err">' + esc(msg) + '</div>' : '') +
+    '<input id="em" type="email" placeholder="อีเมล" autocomplete="username"><input id="pw" type="password" placeholder="รหัสผ่าน" autocomplete="current-password">' +
+    '<button class="btn" style="width:100%;min-height:44px" onclick="login()">เข้าสู่ระบบ</button></div>';
+  $('#pw').addEventListener('keydown', e => { if(e.key === 'Enter') login(); });
+}
+async function login(){
+  const email = $('#em').value.trim(), password = $('#pw').value; if(!email || !password) return;
+  try{
+    const r = await fetch(SUPABASE_URL + '/auth/v1/token?grant_type=password', {method:'POST', headers:{'Content-Type':'application/json', apikey: SUPABASE_ANON_KEY}, body: JSON.stringify({email, password})});
+    const j = await r.json(); if(!r.ok || !j.access_token) return showLogin('อีเมลหรือรหัสผ่านไม่ถูกต้อง');
+    start(j.access_token);
+  }catch(e){ showLogin('เชื่อมต่อระบบเข้าสู่ระบบไม่ได้'); }
+}
+function logout(){ TOKEN = null; ss('tk', null); showLogin(); }
+async function start(tok){
+  const p = jwtRole(tok);
+  if(p.role !== 'editor' && p.role !== 'viewer') return showLogin('บัญชีนี้ไม่มีสิทธิ์ใช้งานฝั่ง HQ');
+  TOKEN = tok; ROLE = p.role; ss('tk', tok);
+  $('#who').textContent = (p.email || '') + ' · ' + (ROLE === 'editor' ? 'แก้ไขได้' : 'ดูอย่างเดียว'); $('#out').hidden = false;
+  try{ await loadRounds(); }catch(e){ return showLogin(e.message); }
+  renderList();
+}
+
+/* ---------- rounds ---------- */
+async function loadRounds(){
+  ROUNDS = await api('/hq/rounds');
+  const sel = $('#rsel'); sel.hidden = !ROUNDS.length;
+  sel.innerHTML = ROUNDS.map(r => '<option value="' + r.id + '">' + esc(r.name) + (r.status === 'open' ? ' (เปิดอยู่)' : r.status === 'closed' ? ' (ปิด)' : ' (ร่าง)') + '</option>').join('');
+  if(!RID || !ROUNDS.find(r => r.id === RID)){ const o = ROUNDS.find(r => r.status === 'open') || ROUNDS[0]; RID = o && o.id; }
+  sel.value = RID; sel.onchange = () => { RID = +sel.value; VIEW = 'list'; renderList(); };
+}
+async function createRound(){
+  const name = $('#rn').value.trim(), sd = $('#rs').value, dd = $('#rd').value;
+  if(name.length < 2 || !sd || !dd) return toast('กรอกชื่อรอบและวันที่ให้ครบ');
+  try{ await api('/hq/rounds', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({name, start_date: sd, due_date: dd})}); await loadRounds(); renderList(); toast('สร้างรอบแล้ว'); }catch(e){ toast(e.message, 4000); }
+}
+async function roundAct(act){
+  if(act === 'close' && !confirm('ปิดรอบนี้? สาขาจะส่งหรือแก้ไขไม่ได้อีก')) return;
+  try{ await api('/hq/rounds/' + RID + '/' + act, {method:'POST'}); await loadRounds(); renderList(); }catch(e){ toast(e.message, 4000); }
+}
+
+/* ---------- list ---------- */
+async function renderList(){
+  VIEW = 'list'; CUR = null;
+  const rnd = ROUNDS.find(r => r.id === RID);
+  let h = '';
+  if(canEdit()){
+    h += '<div class="card"><h2>รอบสำรวจ</h2><div class="row">' +
+      (rnd ? '<span class="badge s-' + (rnd.status === 'open' ? 'verified' : 'draft') + '">' + esc(rnd.name) + ' · ' + {open:'เปิดอยู่', draft:'ร่าง', closed:'ปิดแล้ว'}[rnd.status] + '</span>' +
+        (rnd.status !== 'open' && rnd.status !== 'closed' ? '<button class="btn" onclick="roundAct(\'open\')">เปิดรอบ</button>' : '') +
+        (rnd.status === 'open' ? '<button class="btn sec" onclick="roundAct(\'close\')">ปิดรอบ</button>' : '') : '<span class="mut">ยังไม่มีรอบ</span>') +
+      '</div><div class="row" style="margin-top:10px"><input id="rn" placeholder="ชื่อรอบใหม่ เช่น 2027 รอบ 1"><input id="rs" type="date"><input id="rd" type="date"><button class="btn sec" onclick="createRound()">สร้างรอบ</button></div></div>';
+  }
+  if(!RID){ $('#app').innerHTML = h + '<div class="card">ยังไม่มีรอบสำรวจ</div>'; return; }
+  $('#app').innerHTML = h + '<div class="card">กำลังโหลด…</div>';
+  try{ SUMMARY = await api('/hq/summary?round_id=' + RID); }catch(e){ $('#app').innerHTML = h + '<div class="err">' + esc(e.message) + '</div>'; return; }
+  const S = SUMMARY, started = S.filter(s => +s.rows > 0).length, sub = S.filter(s => +s.rows > 0 && +s.draft === 0 && +s.returned === 0).length;
+  const ver = S.filter(s => +s.rows > 0 && +s.submitted === 0 && +s.draft === 0 && +s.returned === 0).length;
+  const needS = S.reduce((a, s) => a + +s.need_serial, 0), iss = S.reduce((a, s) => a + +s.issues, 0);
+  h += '<div class="kpis">' + [['สาขาทั้งหมด', S.length], ['เริ่มกรอกแล้ว', started], ['ส่งครบแล้ว', sub], ['ตรวจครบแล้ว', ver], ['รอพิมพ์ Serial จากรูป', needS], ['รายการผิดปกติ', iss]]
+    .map(k => '<div class="kpi"><b>' + k[1] + '</b><span>' + k[0] + '</span></div>').join('') + '</div>';
+  h += '<div class="card"><div class="row" style="justify-content:space-between"><div class="tabs" id="tabs">' + [['all','ทั้งหมด'],['not','ยังไม่ส่ง'],['need','รอ Serial'],['iss','ผิดปกติ'],['sub','รอตรวจ']].map(t => '<button data-t="' + t[0] + '" class="' + (TAB === t[0] ? 'on' : '') + '">' + t[1] + '</button>').join('') + '</div>' +
+    '<div class="row"><input id="fq" placeholder="ค้นหารหัส/ชื่อสาขา"><button class="btn sec" onclick="doExport()">Export Excel</button></div></div><div id="tbl"></div></div>';
+  $('#app').innerHTML = h;
+  $('#tabs').onclick = e => { const t = e.target.dataset && e.target.dataset.t; if(t){ TAB = t; [...$('#tabs').children].forEach(b => b.classList.toggle('on', b.dataset.t === t)); paintTbl(); } };
+  $('#fq').oninput = paintTbl; paintTbl();
+}
+function paintTbl(){
+  const q = ($('#fq').value || '').toLowerCase();
+  const f = SUMMARY.filter(s => (!q || s.store_code.includes(q) || s.name.toLowerCase().includes(q)) && ({all:true, not:+s.rows === 0 || +s.draft > 0, need:+s.need_serial > 0, iss:+s.issues > 0, sub:+s.submitted > 0}[TAB]));
+  $('#tbl').innerHTML = '<table><thead><tr><th>สาขา</th><th>ชื่อ</th><th class="n">ส่งแล้ว</th><th class="n">ตรวจแล้ว</th><th class="n">ส่งกลับ</th><th class="n">รอ Serial</th><th class="n">ผิดปกติ</th></tr></thead><tbody>' +
+    (f.map(s => '<tr class="cl" onclick="openStore(\'' + s.store_code + '\')"><td><b>' + esc(s.store_code) + '</b></td><td>' + esc(s.name) + (+s.rows === 0 ? ' <span class="mut">(ยังไม่เริ่ม)</span>' : '') + '</td><td class="n">' + s.submitted + '</td><td class="n">' + s.verified + '</td><td class="n">' + s.returned + '</td><td class="n">' + s.need_serial + '</td><td class="n">' + s.issues + '</td></tr>').join('') || '<tr><td colspan="7" class="mut">ไม่พบรายการ</td></tr>') + '</tbody></table>';
+}
+async function doExport(){
+  try{ const r = await api('/hq/export?round_id=' + RID, {raw:true}), b = await r.blob(), a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = 'store_survey_round_' + RID + '.xlsx'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }
+  catch(e){ toast(e.message, 4000); }
+}
+
+/* ---------- store detail ---------- */
+async function openStore(code){
+  VIEW = 'store'; $('#app').innerHTML = '<div class="card">กำลังโหลด…</div>';
+  try{ CUR = await api('/hq/stores/' + code + '?round_id=' + RID); }catch(e){ toast(e.message, 4000); return renderList(); }
+  paintStore();
+}
+function paintStore(){
+  const st = CUR.store, items = CUR.items;
+  let h = '<div class="row" style="margin-bottom:10px"><button class="btn sec" onclick="renderList()">← กลับ</button><h1 style="margin:0">' + esc(st.store_code) + ' · ' + esc(st.name) + '</h1></div>';
+  if(!items.length) h += '<div class="card">สาขานี้ยังไม่เริ่มกรอก</div>';
+  const poss = [...new Set(items.map(i => i.pos_no))];
+  poss.forEach(p => {
+    h += '<h2 style="margin-top:14px">เครื่อง POS ชุดที่ ' + p + '</h2><div class="items">';
+    items.filter(i => i.pos_no === p).forEach(i => h += itemCard(i));
+    h += '</div>';
+  });
+  $('#app').innerHTML = h;
+}
+function itemCard(i){
+  let h = '<div class="it"><div class="row" style="justify-content:space-between"><b>' + esc(TYPES[i.asset_type]) + '</b><span class="badge s-' + i.status + '">' + STAT[i.status] + '</span></div>';
+  if(!i.has_device) return h + '<p class="mut">สาขาแจ้งว่าไม่มีอุปกรณ์ชนิดนี้</p>' + (i.remark ? '<div class="mut">หมายเหตุ: ' + esc(i.remark) + '</div>' : '') + '</div>';
+  if(i.photo_url) h += '<img src="' + esc(i.photo_url) + '" alt="รูปป้าย" onclick="zoom(this.src)">'; else h += '<p class="mut">ไม่มีรูป</p>';
+  h += '<div class="row"><span class="badge m-' + i.match_result + '">' + MATCH[i.match_result] + '</span>' + (i.asset_code ? '<span class="mut">Asset: <b>' + esc(i.asset_code) + '</b></span>' : '') + '</div>';
+  h += '<div class="row" style="margin:8px 0"><input id="sn-' + i.id + '" value="' + esc(i.serial || '') + '" placeholder="เลข Serial" style="flex:1;min-width:140px" ' + (canEdit() ? '' : 'disabled') + '>' +
+       (canEdit() ? '<button class="btn sec" onclick="saveSerial(' + i.id + ')">บันทึก Serial</button>' : '') + '</div>';
+  if(i.serial) h += '<div class="mut">Serial จาก' + (i.serial_source === 'hq' ? ' HQ' : 'สาขา') + '</div>';
+  if(i.remark) h += '<div class="mut">หมายเหตุสาขา: ' + esc(i.remark) + '</div>';
+  if(i.counted_by) h += '<div class="mut">ผู้นับ: ' + esc(i.counted_by) + '</div>';
+  if(i.hq_note) h += '<div class="mut">หมายเหตุ HQ: ' + esc(i.hq_note) + '</div>';
+  if(canEdit() && (i.status === 'submitted' || i.status === 'verified')){
+    h += '<div class="row" style="margin-top:8px">' + (i.status === 'submitted' ? '<button class="btn ok" ' + (i.serial ? '' : 'disabled title="ต้องมี Serial ก่อน"') + ' onclick="verify(' + i.id + ')">ตรวจแล้ว</button>' : '') + '<button class="btn sec" onclick="retur(' + i.id + ')">ส่งกลับ</button></div>';
+  }
+  return h + '</div>';
+}
+async function mutate(fn){ try{ await fn(); await openStore(CUR.store.store_code); }catch(e){ toast(e.message, 4500); } }
+function saveSerial(id){ const v = $('#sn-' + id).value.trim(); if(v.length < 3) return toast('Serial ต้องมีอย่างน้อย 3 ตัวอักษร'); mutate(async () => { const r = await api('/hq/submissions/' + id + '/serial', {method:'PUT', headers:{'Content-Type':'application/json'}, body: JSON.stringify({serial: v})}); toast('บันทึกแล้ว · ผลจับคู่: ' + MATCH[r.match_result]); }); }
+function verify(id){ mutate(async () => { await api('/hq/submissions/' + id + '/verify', {method:'POST'}); toast('ตรวจแล้ว'); }); }
+function retur(id){ const n = prompt('ระบุเหตุผลที่ส่งกลับให้สาขาแก้ไข (อย่างน้อย 3 ตัวอักษร)'); if(!n || n.trim().length < 3) return; mutate(async () => { await api('/hq/submissions/' + id + '/return', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({hq_note: n.trim()})}); toast('ส่งกลับแล้ว'); }); }
+function zoom(src){ const d = document.createElement('div'); d.className = 'lb'; d.innerHTML = '<img src="' + esc(src) + '" alt="">'; d.onclick = () => d.remove(); document.body.appendChild(d); }
+
+const saved = ss('tk'); if(saved){ const p = jwtRole(saved); if(p.exp && p.exp * 1000 > Date.now() + 30000) start(saved); else showLogin(); } else showLogin();
+</script>
+</body>
+</html>
