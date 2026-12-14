@@ -208,6 +208,12 @@
   .as-cell-name{max-width:clamp(160px,16vw,320px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
   .as-table tr:last-child td{border-bottom:none;}
   .as-table tbody tr:hover td{background:var(--surface-1);}
+  .as-sort{all:unset;cursor:pointer;display:inline-flex;align-items:center;gap:5px;font:inherit;color:inherit;}
+  .as-sort:focus-visible{outline:2px solid currentColor;outline-offset:3px;}
+  .as-sort-ic{font-size:11px;opacity:.35;}
+  th[aria-sort] .as-sort-ic{opacity:1;}
+  .as-page-size{margin:0 4px;padding:4px 6px;border:1px solid var(--line);border-radius:6px;font:inherit;background:var(--surface);color:var(--ink);}
+  @media print{.as-sort-ic{display:none;}}
   .as-pagination{display:flex;justify-content:flex-end;gap:8px;padding:12px 18px;border-top:1px solid var(--line);}
 
   /* ---------- export dropdown ---------- */
@@ -1097,10 +1103,13 @@
         <p id="asResultCount" class="result-count" style="margin-top:10px;"></p>
         <div class="as-table-wrap">
           <table class="as-table">
-            <thead><tr><th>#</th><th>Asset code</th><th>SEQ</th><th>ชื่อ Asset</th><th>สาขา</th><th>Serial no.</th><th>Qty</th><th>สถานะ</th><th>เวลาสแกน</th><th>Actions</th></tr></thead>
+            <thead id="asHead"><tr><th>#</th><th data-sort="code"><button type="button" class="as-sort" onclick="setAsSort('code')">Asset code<span class="as-sort-ic">⇅</span></button></th><th data-sort="seq"><button type="button" class="as-sort" onclick="setAsSort('seq')">SEQ<span class="as-sort-ic">⇅</span></button></th><th data-sort="name"><button type="button" class="as-sort" onclick="setAsSort('name')">ชื่อ Asset<span class="as-sort-ic">⇅</span></button></th><th data-sort="branch"><button type="button" class="as-sort" onclick="setAsSort('branch')">สาขา<span class="as-sort-ic">⇅</span></button></th><th data-sort="serial"><button type="button" class="as-sort" onclick="setAsSort('serial')">Serial no.<span class="as-sort-ic">⇅</span></button></th><th data-sort="qty"><button type="button" class="as-sort" onclick="setAsSort('qty')">Qty<span class="as-sort-ic">⇅</span></button></th><th data-sort="status"><button type="button" class="as-sort" onclick="setAsSort('status')">สถานะ<span class="as-sort-ic">⇅</span></button></th><th data-sort="scanTime"><button type="button" class="as-sort" onclick="setAsSort('scanTime')">เวลาสแกน<span class="as-sort-ic">⇅</span></button></th><th>Actions</th></tr></thead>
             <tbody id="asRows"></tbody>
           </table>
           <div class="as-pagination" id="asPagination">
+            <label style="align-self:center;font-size:12.5px;color:var(--ink-2);">แสดง
+              <select class="as-page-size" id="asPageSize" onchange="setAsPageSize(this.value)"><option>25</option><option>50</option><option>100</option><option>200</option></select>
+              รายการ/หน้า</label>
             <span id="asPageInfo" style="margin-right:auto;align-self:center;font-size:12.5px;color:var(--ink-2);"></span>
             <button class="btn-outline" id="asPrevBtn" onclick="asGoPage(-1)">◀ ก่อนหน้า</button>
             <button class="btn-outline" id="asNextBtn" onclick="asGoPage(1)">ถัดไป ▶</button>
@@ -4719,7 +4728,49 @@ function populateBranchFilter(){
 }
 
 var asKpiFilter = 'all';
-var AS_PAGE_SIZE = 25, asPage = 1, asPageKey = '';
+var AS_PAGE_SIZES = [25, 50, 100, 200];
+var AS_PAGE_SIZE = 50, asPage = 1, asPageKey = '';
+try{ var savedSize = parseInt(localStorage.getItem('asPageSize'), 10); if(AS_PAGE_SIZES.indexOf(savedSize) > -1) AS_PAGE_SIZE = savedSize; }catch(e){}
+function setAsPageSize(v){
+  var n = parseInt(v, 10);
+  if(AS_PAGE_SIZES.indexOf(n) === -1) return;
+  AS_PAGE_SIZE = n;
+  try{ localStorage.setItem('asPageSize', String(n)); }catch(e){}
+  asPage = 1;
+  renderAssetSummary();
+}
+// เรียงคอลัมน์: กดครั้งแรก น้อย→มาก, ครั้งที่สอง มาก→น้อย, ครั้งที่สาม กลับลำดับเดิม
+var asSortKey = null, asSortDir = 1;
+var asCollator = new Intl.Collator('th', { numeric: true, sensitivity: 'base' });
+function setAsSort(key){
+  if(asSortKey !== key){ asSortKey = key; asSortDir = 1; }
+  else if(asSortDir === 1){ asSortDir = -1; }
+  else { asSortKey = null; asSortDir = 1; }
+  renderAssetSummary();
+}
+function asSortValue(a, key){
+  if(key === 'qty') return Number(a.scannedQty != null ? a.scannedQty : a.qty);
+  if(key === 'scanTime'){ var t = Date.parse(a.scanTime); return isNaN(t) ? null : t; }
+  var v = a[key];
+  return (v == null || v === '' || v === '-') ? null : String(v);
+}
+// ค่าว่าง (เช่น ยังไม่สแกน) อยู่ท้ายเสมอ ไม่ว่าจะเรียงทางไหน
+function asSortList(list){
+  if(!asSortKey) return list;
+  return list.slice().sort(function(x, y){
+    var a = asSortValue(x, asSortKey), b = asSortValue(y, asSortKey);
+    if(a === null || b === null) return (a === null) - (b === null);
+    return asSortDir * (typeof a === 'number' ? a - b : asCollator.compare(a, b));
+  });
+}
+function markAsSortHeader(){
+  document.querySelectorAll('#asHead th[data-sort]').forEach(function(th){
+    var on = th.getAttribute('data-sort') === asSortKey;
+    if(on) th.setAttribute('aria-sort', asSortDir === 1 ? 'ascending' : 'descending'); else th.removeAttribute('aria-sort');
+    th.querySelector('.as-sort-ic').textContent = on ? (asSortDir === 1 ? '▲' : '▼') : '⇅';
+  });
+  var sel = document.getElementById('asPageSize'); if(sel) sel.value = String(AS_PAGE_SIZE);
+}
 function asGoPage(delta){
   asPage = Math.max(1, asPage + delta);   // renderAssetSummary() จะจำกัดไม่ให้เกินหน้าสุดท้ายเอง
   renderAssetSummary();
@@ -5090,17 +5141,19 @@ function renderAssetSummary(){
     var mSearch = !term || a.code.toLowerCase().indexOf(term) > -1 || a.seq.toLowerCase().indexOf(term) > -1 || a.name.toLowerCase().indexOf(term) > -1 || a.serial.toLowerCase().indexOf(term) > -1;
     return mKpi && mBranch && mStatus && mSearch;
   });
+  filtered = asSortList(filtered);
+  markAsSortHeader();
   lastAssetSummaryExportList = filtered;
 
   // แบ่งหน้า: เปลี่ยนตัวกรอง/คำค้น → กลับหน้า 1; กด Refresh ด้วยตัวกรองเดิม → อยู่หน้าเดิม (ไม่เกินหน้าสุดท้าย)
-  var pgKey = [term, branchF, statusF, asKpiFilter].join('|');
+  var pgKey = [term, branchF, statusF, asKpiFilter, asSortKey, asSortDir].join('|');
   if(pgKey !== asPageKey){ asPageKey = pgKey; asPage = 1; }
   var totalPages = Math.max(1, Math.ceil(filtered.length / AS_PAGE_SIZE));
   if(asPage > totalPages) asPage = totalPages;
   var pgStart = (asPage - 1) * AS_PAGE_SIZE;
   var pgEnd = Math.min(filtered.length, pgStart + AS_PAGE_SIZE);
   var pgBox = document.getElementById('asPagination');
-  if(pgBox) pgBox.style.display = filtered.length > AS_PAGE_SIZE ? '' : 'none';
+  if(pgBox) pgBox.style.display = filtered.length > AS_PAGE_SIZES[0] ? '' : 'none';
   document.getElementById('asPageInfo').textContent = filtered.length
     ? ('แสดง ' + (pgStart + 1).toLocaleString() + '–' + pgEnd.toLocaleString() + ' จาก ' + filtered.length.toLocaleString() + ' รายการ · หน้า ' + asPage + '/' + totalPages.toLocaleString()) : '';
   document.getElementById('asPrevBtn').disabled = asPage <= 1;
@@ -5347,7 +5400,7 @@ function toggleSidebar(force){
 /* ── AUTO-UPDATE: เช็กเวอร์ชันหน้าเว็บ (กันเครื่องหน้างานค้างหน้าเก่าในแคช) ──
    ทุกครั้งที่ deploy ต้องแก้ APP_VERSION ในไฟล์ .html ทั้ง 3 ไฟล์ และ version.json ให้เป็นเลขเดียวกัน */
 (function () {
-  var APP_VERSION = '2026-12-14.3';
+  var APP_VERSION = '2026-12-14.4';
   var busy = false;
   function atLogin() { return (function(){var o=document.getElementById('loginOverlay');return !!o && getComputedStyle(o).display!=='none';})(); }
   function go(v) {
