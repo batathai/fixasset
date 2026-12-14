@@ -1488,6 +1488,79 @@ def hq_get_all_assets(db=Depends(get_db), user=Depends(get_current_user)):
     scanned = sum(1 for a in assets if a["is_scanned"])
     return {"total": total, "scanned": scanned, "pending": total - scanned, "assets": assets}
 
+class AssetCreate(BaseModel):
+    asset_code: str
+    seq: str = "000"
+    location_code: str
+    location_name: Optional[str] = None
+    name: str
+    serial_no: Optional[str] = None
+    qty: int = 1
+    purchase_date: Optional[date] = None
+    department: Optional[str] = None
+
+@app.post("/hq/assets")
+def hq_create_asset(req: AssetCreate, db=Depends(get_db), user=Depends(get_current_user)):
+    """เพิ่ม asset ทีละรายการจาก Dashboard — คีย์ (asset_code, seq), qr_key = code+'SEQ'+seq ตามสติกเกอร์
+    ของที่มีอยู่แล้วไม่ถูกเขียนทับ (409) ยกเว้นแถวที่เคย Undo (is_active=false) จะถูกเปิดใช้ใหม่"""
+    if user["role"] != "hq_admin":
+        raise HTTPException(status_code=403, detail="HQ admin only")
+    code = req.asset_code.strip().upper()
+    seq = req.seq.strip().upper()
+    if seq.startswith("SEQ"):
+        seq = seq[3:]
+    loc = req.location_code.strip()
+    name = req.name.strip()
+    if not code or len(code) > 40 or not code.isalnum() or "SEQ" in code:
+        raise HTTPException(status_code=400, detail="รหัสสินทรัพย์ไม่ถูกต้อง (ไม่ต้องใส่ SEQ ในช่องรหัส)")
+    if not seq.isdigit() or len(seq) > 4:
+        raise HTTPException(status_code=400, detail="ลำดับ (SEQ) ต้องเป็นตัวเลขไม่เกิน 4 หลัก")
+    seq = seq.zfill(3)
+    if not loc or len(loc) > 20 or not loc.isalnum():
+        raise HTTPException(status_code=400, detail="รหัสสาขาไม่ถูกต้อง")
+    if not name:
+        raise HTTPException(status_code=400, detail="กรุณาใส่ชื่อสินทรัพย์")
+    if req.qty < 1 or req.qty > 100000:
+        raise HTTPException(status_code=400, detail="จำนวนต้องอยู่ระหว่าง 1–100000")
+
+    cur = db.cursor()
+    cur.execute("SELECT location_name FROM assets WHERE location_code = %s AND location_name IS NOT NULL LIMIT 1", (loc,))
+    found = cur.fetchone()
+    loc_name = (found["location_name"] if found else None) or (req.location_name or "").strip() or loc
+    batch_id = uuid.uuid4().hex
+    try:
+        cur.execute("INSERT INTO branches (id, name) VALUES (%s,%s) ON CONFLICT (id) DO NOTHING", (loc, loc_name))
+        cur.execute("""
+            INSERT INTO assets (asset_code, seq, qr_key, location_code, location_name, name, status, serial_no,
+                                purchase_date, qty, department, import_batch_id, is_active, imported_at)
+            VALUES (%s,%s,%s,%s,%s,%s,'active',%s,%s,%s,%s,%s,true,NOW())
+            ON CONFLICT (asset_code, seq) DO UPDATE SET
+                qr_key = EXCLUDED.qr_key, location_code = EXCLUDED.location_code,
+                location_name = EXCLUDED.location_name, name = EXCLUDED.name, status = 'active',
+                serial_no = EXCLUDED.serial_no, purchase_date = EXCLUDED.purchase_date, qty = EXCLUDED.qty,
+                department = EXCLUDED.department, import_batch_id = EXCLUDED.import_batch_id,
+                is_active = true, imported_at = NOW()
+            WHERE assets.is_active = false
+            RETURNING id
+        """, (code, seq, f"{code}SEQ{seq}", loc, loc_name, name, (req.serial_no or "").strip() or None,
+              req.purchase_date, req.qty, (req.department or "").strip() or None, batch_id))
+        row = cur.fetchone()
+        if not row:
+            db.rollback()
+            raise HTTPException(status_code=409, detail=f"{code} SEQ{seq} มีในทะเบียนแล้ว (อาจถูก Write off ไปแล้ว)")
+        # เก็บร่องรอยว่าใครเพิ่ม เมื่อไร
+        cur.execute("""
+            INSERT INTO import_batches (batch_id, file_name, row_count, imported_by, status)
+            VALUES (%s,%s,1,%s,'active')
+        """, (batch_id, f"Add Asset {code}SEQ{seq}", user["employee_id"]))
+        db.commit()
+    except HTTPException:
+        raise
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=500, detail=f"เพิ่ม Asset ไม่สำเร็จ: {e}")
+    return {"ok": True, "asset_id": row["id"], "qr_key": f"{code}SEQ{seq}"}
+
 @app.patch("/hq/assets/{asset_id}/location")
 def hq_update_asset_location(asset_id: int, req: AssetLocationUpdate, db=Depends(get_db), user=Depends(get_current_user)):
     """HQ ย้าย location ของ asset (assets.location_code) + ตั้ง location_override=true

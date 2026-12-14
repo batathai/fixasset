@@ -817,6 +817,14 @@
     <div class="content-body">
 
       <!-- ============ SCREEN: BRANCH STATUS GRID ============ -->
+        <div class="data-source-banner" id="importUndoBanner" style="background:var(--surface);color:var(--ink);border-color:var(--line-2);justify-content:space-between;">
+          <span id="importUndoBannerText">Import สำเร็จ</span>
+          <div style="display:flex;gap:8px;align-items:center;">
+            <button class="btn-outline-red" onclick="undoLastImport()">Undo import นี้</button>
+            <button class="btn-outline" onclick="document.getElementById('importUndoBanner').style.display='none'">ปิด</button>
+          </div>
+        </div>
+
       <section class="screen2" id="pageBranchGrid">
         <p class="page-intro">
           แบ่งตามสถานะ session ล่าสุดของแต่ละสาขา — คลิกที่การ์ดเพื่อดูรายละเอียด asset ของสาขานั้น
@@ -841,14 +849,6 @@
           <div style="font-size:12.5px;color:#333;margin-top:10px;" id="overviewPrintHeaderMeta"></div>
         </div>
 
-
-        <div class="data-source-banner" id="importUndoBanner" style="background:var(--surface);color:var(--ink);border-color:var(--line-2);justify-content:space-between;">
-          <span id="importUndoBannerText">Import สำเร็จ</span>
-          <div style="display:flex;gap:8px;align-items:center;">
-            <button class="btn-outline-red" onclick="undoLastImport()">Undo import นี้</button>
-            <button class="btn-outline" onclick="document.getElementById('importUndoBanner').style.display='none'">ปิด</button>
-          </div>
-        </div>
 
         </div><!-- /ov-store-part (ส่วนหัวพิมพ์ + undo banner) -->
 
@@ -1091,7 +1091,8 @@
               <button onclick="printCurrentView()">Print / Save as PDF</button>
             </div>
           </div>
-          <button class="add-btn" onclick="showToast('เปิดฟอร์มเพิ่ม Asset')">+ Add Asset</button>
+          <button class="import-btn" onclick="openImportDrawer()">⬆ Import</button>
+          <button class="add-btn" onclick="openAddDrawer()">+ Add Asset</button>
         </div>
         <p id="asResultCount" class="result-count" style="margin-top:10px;"></p>
         <div class="as-table-wrap">
@@ -1241,6 +1242,7 @@
 
       <!-- Shared row "more" popover (View/Edit/Photo/More actions on any table row) -->
       <div class="row-more-menu" id="rowMoreMenu">
+        <button class="row-more-item danger" id="rowMoreWriteOffBtn" style="display:none;">✂ Write off</button>
         <button class="row-more-item" id="rowMoreDupBtn">📄 Duplicate</button>
         <button class="row-more-item danger" id="rowMoreDeleteBtn">🗑 Delete</button>
       </div>
@@ -1305,6 +1307,52 @@
 
 
 <div class="overlay" id="overlay" onclick="closeDrawer()"></div>
+<div class="overlay" id="addOverlay" onclick="closeAddDrawer()"></div>
+<div class="drawer" id="addDrawer">
+  <div class="drawer-head">
+    <p class="drawer-title">เพิ่ม Asset</p>
+    <button class="drawer-close" onclick="closeAddDrawer()" aria-label="Close">✕</button>
+  </div>
+  <div class="drawer-body">
+    <div class="field-group">
+      <p class="field-label">รหัสสินทรัพย์ *</p>
+      <input class="field-input" id="addCode" placeholder="เช่น SFU042026060012" autocomplete="off">
+    </div>
+    <div class="field-group">
+      <p class="field-label">ลำดับ (SEQ) *</p>
+      <input class="field-input" id="addSeq" inputmode="numeric" maxlength="7">
+    </div>
+    <div class="field-group">
+      <p class="field-label">ชื่อสินทรัพย์ *</p>
+      <input class="field-input" id="addName" autocomplete="off">
+    </div>
+    <div class="field-group">
+      <p class="field-label">สาขา *</p>
+      <input class="field-input" id="addLocation" list="storeCodeList" placeholder="พิมพ์รหัสหรือชื่อสาขา" autocomplete="off">
+    </div>
+    <div class="field-group">
+      <p class="field-label">Serial No.</p>
+      <input class="field-input" id="addSerial" autocomplete="off">
+    </div>
+    <div class="field-group">
+      <p class="field-label">จำนวน</p>
+      <input class="field-input" id="addQty" type="number" min="1">
+    </div>
+    <div class="field-group">
+      <p class="field-label">วันที่ซื้อ</p>
+      <input class="field-input" id="addDate" type="date">
+    </div>
+    <div class="field-group">
+      <p class="field-label">แผนก (เฉพาะ Office)</p>
+      <select class="field-select" id="addDept"></select>
+    </div>
+  </div>
+  <div class="drawer-footer">
+    <button class="btn-cancel" onclick="closeAddDrawer()">Cancel</button>
+    <button class="btn-save" id="addSaveBtn" onclick="saveNewAsset()">บันทึก</button>
+  </div>
+</div>
+
 <div class="drawer" id="drawer">
   <div class="drawer-head">
     <p class="drawer-title" id="drawerTitle">Asset detail</p>
@@ -2991,26 +3039,56 @@ function openAssetDrawer(idx){
   showDrawer();
 }
 
+/* ---------- Add Asset (บันทึกจริงผ่าน POST /hq/assets) ---------- */
 function openAddDrawer(){
-  isAddMode = true;
-  editingAssetIndex = -1;
-  document.getElementById('drawerTitle').textContent = 'Add asset';
-  document.getElementById('seqGroup').style.display = 'none';
-  document.getElementById('fBarcode').value = '';
-  document.getElementById('fSerial').value = '';
-  document.getElementById('fCategory').value = '';
-  document.getElementById('fLocation').value = '';
-  drawerMovePending = false;
-  var locNoteAdd = document.getElementById('fLocationNote'); if(locNoteAdd) locNoteAdd.style.display = 'none';
-  document.getElementById('departmentGroup').style.display = 'none';
-  document.getElementById('fStatus').value = 'pending';
-  document.getElementById('fWriteOffReason').value = '';
-  toggleWriteOffReason();
-  document.getElementById('fRemark').value = '';
-  document.getElementById('photoBox').innerHTML = photoPlaceholder();
-  document.getElementById('historyGroup').style.display = 'none';
-  document.getElementById('holderGroup').style.display = 'none';
-  showDrawer();
+  ['addCode','addName','addSerial','addLocation','addDate'].forEach(function(id){ document.getElementById(id).value = ''; });
+  document.getElementById('addSeq').value = '000';
+  document.getElementById('addQty').value = '1';
+  document.getElementById('addDept').innerHTML = '<option value="">— ไม่ระบุ —</option>'
+    + OFFICE_DEPARTMENTS.map(function(x){ return '<option value="' + x + '">' + x + '</option>'; }).join('');
+  fillStoreDatalist();
+  var btn = document.getElementById('addSaveBtn');
+  btn.disabled = false; btn.textContent = 'บันทึก';
+  document.getElementById('addOverlay').classList.add('show');
+  document.getElementById('addDrawer').classList.add('show');
+}
+function closeAddDrawer(){
+  document.getElementById('addOverlay').classList.remove('show');
+  document.getElementById('addDrawer').classList.remove('show');
+}
+async function saveNewAsset(){
+  function val(id){ return document.getElementById(id).value.trim(); }
+  var code = val('addCode'), seq = val('addSeq') || '000', name = val('addName');
+  var loc = resolveLocationCode(val('addLocation'));
+  if(!code){ showToast('กรุณาใส่รหัสสินทรัพย์'); return; }
+  if(!name){ showToast('กรุณาใส่ชื่อสินทรัพย์'); return; }
+  if(!loc){ showToast('ไม่พบสาขานี้ — เลือกจากรายการ เช่น 0068000 — Warehouse'); return; }
+  var btn = document.getElementById('addSaveBtn');
+  btn.disabled = true; btn.textContent = 'กำลังบันทึก...';
+  try{
+    var res = await apiFetch('/hq/assets', { method: 'POST', body: JSON.stringify({
+      asset_code: code, seq: seq, name: name, location_code: loc, location_name: STORE_NAMES[loc],
+      serial_no: val('addSerial') || null, qty: parseInt(val('addQty'), 10) || 1,
+      purchase_date: val('addDate') || null, department: val('addDept') || null }) });
+    closeAddDrawer();
+    await reloadAfterAssetChange();
+    showToast('เพิ่ม ' + res.qr_key + ' แล้ว');
+  } catch(e){
+    showToast('เพิ่มไม่สำเร็จ: ' + e.message);
+    btn.disabled = false; btn.textContent = 'บันทึก';
+  }
+}
+// โหลดข้อมูลใหม่หลังเพิ่ม/Import แล้ววาดทั้ง Overview และ Asset Summary (รวมตัวกรองสาขาที่อาจมีสาขาใหม่)
+async function reloadAfterAssetChange(){
+  var storeBefore = currentStore;
+  await loadRealData();
+  if(stores.some(function(s){ return s.name === storeBefore; })) selectStore(storeBefore);
+  var sel = document.getElementById('asBranchFilter'), chosen = sel.value;
+  sel.options.length = 1;
+  populateBranchFilter();
+  sel.value = chosen;
+  if(sel.selectedIndex < 0) sel.value = sel.options[0].value;
+  renderAssetSummary();
 }
 
 // เตือนตอน HQ เปลี่ยนแผนกในหน้า Edit ให้ต่างจากแผนกเดิมใน master — เหมือน checkDeptChange
@@ -3179,9 +3257,7 @@ async function undoLastImport(){
     document.getElementById('importUndoBanner').style.display = 'none';
     lastImportBatchId = null;
     showToast('Undo import สำเร็จ — กำลังโหลดข้อมูลล่าสุด...');
-    var storeBeforeUndo = currentStore;
-    await loadRealData();
-    if(stores.some(function(s){ return s.name === storeBeforeUndo; })) selectStore(storeBeforeUndo);
+    await reloadAfterAssetChange();
   } catch(e){
     showToast('Undo ไม่สำเร็จ: ' + e.message);
   }
@@ -3207,9 +3283,7 @@ async function confirmImport(){
       document.getElementById('importUndoBannerText').textContent = '"' + file.name + '" — ' + msg + ' (ถ้าผิดไฟล์ กด Undo ได้)';
       document.getElementById('importUndoBanner').style.display = 'flex';
     }
-    var storeBefore = currentStore;
-    await loadRealData();
-    if(stores.some(function(s){ return s.name === storeBefore; })) selectStore(storeBefore);
+    await reloadAfterAssetChange();
   } catch(e){
     showToast('Import ไม่สำเร็จ: ' + e.message);
     setImportConfirm(true, label);
@@ -4386,39 +4460,15 @@ async function saveDrawer(){
   var photoImg = document.querySelector('#photoBox img');
   var photo = photoImg ? photoImg.getAttribute('src') : null;
 
-  var reasonLabels = {sold:'ขายแล้ว', donated:'บริจาค', damaged_beyond_repair:'เสียหายจนซ่อมไม่ได้', lost:'สูญหาย', other:'อื่นๆ'};
   var reasonVal = '';
   if(status === 'disposed'){
     reasonVal = document.getElementById('fWriteOffReason').value;
     if(!reasonVal){ showToast('กรุณาเลือกเหตุผลที่ Write off ก่อนบันทึก'); return; }
     if(reasonVal === 'other' && !remark){ showToast('กรุณาระบุรายละเอียดใน Remark สำหรับเหตุผล "อื่นๆ"'); return; }
   }
-  if(isAddMode && !barcode){ showToast('Barcode is required'); return; }
-
   var saveBtn = document.getElementById('drawerSaveBtn');
   saveBtn.disabled = true;
   saveBtn.textContent = 'Saving...';
-
-  if(isAddMode){
-    // Adding a brand-new asset has no confirmed backend endpoint yet (see checklist) —
-    // stays local-only for now, clearly labeled as such.
-    setTimeout(function(){
-      var newName = category || 'New asset';
-      assetsByStore[currentStore].unshift({
-        name: newName, seq: nextSeqFor(currentStore), barcode: barcode, category: category || 'Uncategorized',
-        location: location || 'Unassigned', status: status, lastScan: '-', remark: remark, photo: photo,
-        history: [{event:'Added', by: currentUser, time:'Just now'}]
-      });
-      logActivity(currentStore, newName, 'Added', '');
-      showToast('เพิ่มในหน้าจอนี้แล้ว (ยังไม่มี endpoint สำหรับสร้าง asset เดี่ยว ๆ จริง — ไม่ persist ถาวร)');
-      saveBtn.textContent = '✔ Saved';
-      setTimeout(function(){
-        closeDrawer(); renderAssetList();
-        saveBtn.disabled = false; saveBtn.textContent = 'Save';
-      }, 450);
-    }, 300);
-    return;
-  }
 
   var a = assetsByStore[currentStore][editingAssetIndex];
 
@@ -4439,8 +4489,8 @@ async function saveDrawer(){
     }
   }
 
-  if(!a.scanId && status === 'disposed'){
-    // Write off ของ asset ที่ยังไม่เคยสแกน — ทำที่ตัว asset master (POST /hq/assets/{id}/write-off)
+  if(status === 'disposed'){
+    // Write off (ทั้งที่สแกนแล้วและยังไม่สแกน) — ทำที่ตัว asset master (POST /hq/assets/{id}/write-off)
     // ไม่ต้องมี scan/session เพราะเป็นการตัดออกจากทะเบียน asset จะหลุดจากรายการ (status ไม่ใช่ active)
     if(a.assetId == null){
       showToast('ไม่พบ asset id — รีเฟรชหน้าแล้วลองใหม่');
@@ -4502,13 +4552,8 @@ async function saveDrawer(){
     }
   }
 
-  var fullRemark = remark;
-  if(status === 'disposed'){
-    fullRemark = 'Write off — เหตุผล: ' + (reasonLabels[reasonVal] || reasonVal) + (remark ? (' — ' + remark) : '');
-  }
-
   var isOfficeView = OFFICE_VIEW_CODES.indexOf(currentStore) > -1;
-  var patchBody = { condition: statusToCondition(status), remark: fullRemark, serial_found: serial };
+  var patchBody = { condition: statusToCondition(status), remark: remark, serial_found: serial };
   if(isOfficeView){
     var department = document.getElementById('fDepartment').value;
     var masterDept = (a.masterDept || '').trim();
@@ -4747,7 +4792,7 @@ function asEmptyStateHtml(){
     + '<div class="as-empty-icon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none"><circle cx="11" cy="11" r="7" stroke="currentColor" stroke-width="1.8"/><path d="M21 21l-4-4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></div>'
     + '<div class="as-empty-title">No Asset Found</div>'
     + '<div class="as-empty-sub">Try another keyword, or check the branch/status filter</div>'
-    + '<button class="add-btn" onclick="showToast(\'เปิดฟอร์มเพิ่ม Asset\')">+ Add Asset</button>'
+    + '<button class="add-btn" onclick="openAddDrawer()">+ Add Asset</button>'
     + '</div></td></tr>';
 }
 
@@ -5103,7 +5148,7 @@ function renderAssetSummary(){
         + '<button class="as-act-btn" title="View" onclick="' + openDrawerCall + '"><svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z" stroke="currentColor" stroke-width="1.7"/><circle cx="12" cy="12" r="3" stroke="currentColor" stroke-width="1.7"/></svg></button>'
         + '<button class="as-act-btn" title="Edit" onclick="' + openDrawerCall + '"><svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M12 20h9" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4L16.5 3.5z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg></button>'
         + '<button class="as-act-btn" title="Photo" onclick="' + openDrawerCall + '"><svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M4 8h3l1.5-2h7L17 8h3a1 1 0 011 1v10a1 1 0 01-1 1H4a1 1 0 01-1-1V9a1 1 0 011-1z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><circle cx="12" cy="14" r="3.3" stroke="currentColor" stroke-width="1.6"/></svg></button>'
-        + '<button class="as-act-btn row-more-trigger" title="More" onclick="openRowMore(this,\'assetSummary\',\'' + safeName + '\',\'' + safeCode + '\')"><svg width="16" height="16" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="5" r="1.6" fill="currentColor"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><circle cx="12" cy="19" r="1.6" fill="currentColor"/></svg></button>'
+        + '<button class="as-act-btn row-more-trigger" title="More" onclick="openRowMore(this,\'assetSummary\',\'' + safeName + '\',\'' + safeCode + '\',\'' + safeQrKey + '\',\'' + safeStoreCode + '\')"><svg width="16" height="16" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="5" r="1.6" fill="currentColor"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><circle cx="12" cy="19" r="1.6" fill="currentColor"/></svg></button>'
       + '</div></td>'
     + '</tr>';
   }).join('');
@@ -5161,12 +5206,22 @@ function deleteOverviewAsset(code){
 }
 
 /* ---------- Shared row "More" popover (⋮) — Duplicate / Delete ---------- */
-function openRowMore(btnEl, context, name, code){
+function openRowMore(btnEl, context, name, code, qrKey, storeCode){
   var menu = document.getElementById('rowMoreMenu');
   var rect = btnEl.getBoundingClientRect();
   menu.style.top = (rect.bottom + 6) + 'px';
   menu.style.left = Math.max(8, rect.right - 150) + 'px';
   menu.style.display = 'block';
+  var woBtn = document.getElementById('rowMoreWriteOffBtn');
+  woBtn.style.display = qrKey ? '' : 'none';
+  woBtn.onclick = function(){
+    closeRowMore();
+    openAssetDrawerFromSummary(qrKey, storeCode);
+    if(!document.getElementById('drawer').classList.contains('show')) return;
+    document.getElementById('fStatus').value = 'disposed';
+    toggleWriteOffReason();
+    document.getElementById('writeOffGroup').scrollIntoView({block:'center'});
+  };
   document.getElementById('rowMoreDupBtn').onclick = function(){
     closeRowMore();
     showToast('Duplicated ' + code);
@@ -5292,7 +5347,7 @@ function toggleSidebar(force){
 /* ── AUTO-UPDATE: เช็กเวอร์ชันหน้าเว็บ (กันเครื่องหน้างานค้างหน้าเก่าในแคช) ──
    ทุกครั้งที่ deploy ต้องแก้ APP_VERSION ในไฟล์ .html ทั้ง 3 ไฟล์ และ version.json ให้เป็นเลขเดียวกัน */
 (function () {
-  var APP_VERSION = '2026-12-14.2';
+  var APP_VERSION = '2026-12-14.3';
   var busy = false;
   function atLogin() { return (function(){var o=document.getElementById('loginOverlay');return !!o && getComputedStyle(o).display!=='none';})(); }
   function go(v) {
