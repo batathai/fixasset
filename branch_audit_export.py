@@ -60,7 +60,7 @@ class BranchAuditExportRequest(BaseModel):
     branch_label: str
     round_label: Optional[str] = ""
     session_status: Optional[str] = ""      # done / on_process / open / ""
-    filename: Optional[str] = "branch-audit.xlsx"
+    filename: Optional[str] = "store-audit.xlsx"
     rows: List[Dict[str, Any]]              # แถว Master ทั้งสาขา
     extras: List[Dict[str, Any]] = []       # เพิ่มนอก Master / ไม่มี QR (kind = extra | noqr)
 
@@ -105,6 +105,24 @@ def _method_of(r: Dict[str, Any]) -> str:
     return "สแกนตรง"
 
 
+def _compare_multi(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """รหัสสินทรัพย์ที่มีการระบุจำนวน >1: diff < 0 = ยังไม่พบ, 0 = ครบ, > 0 = เกินทะเบียน"""
+    groups: Dict[str, List[Dict[str, Any]]] = {}
+    for r in rows:
+        groups.setdefault(_base_of(str(r.get("code") or "")), []).append(r)
+
+    result = []
+    for base, items in sorted(groups.items()):
+        direct = [r for r in items if r.get("status") != "pending" and not r.get("auto")]
+        if not any(_num(r.get("counted"), 1) > 1 for r in direct):
+            continue
+        master = sum(max(_num(r.get("qty"), 1), 1) for r in items)
+        counted = sum(max(_num(r.get("counted"), 1), 1) for r in direct)
+        result.append({"code": base, "name": items[0].get("name"), "master": master,
+                       "counted": counted, "diff": counted - master})
+    return result
+
+
 def _compute(req: BranchAuditExportRequest):
     rows = req.rows
     extras = [e for e in req.extras if e.get("kind") == "extra"]
@@ -119,14 +137,8 @@ def _compute(req: BranchAuditExportRequest):
     # จำนวนชิ้นจริง = ผลรวม Counted ของแถวที่สแกนตรง (แถวแม่ = จำนวนที่ระบุ รวมแถวลูกที่ตัดอัตโนมัติแล้ว — ห้ามนับซ้ำ)
     pieces = sum(max(_num(r.get("counted"), 1), 1) for r in direct)
 
-    # รายการที่ระบุจำนวนหลายชิ้น
-    multi = []
-    for r in direct:
-        n = _num(r.get("counted"), 1)
-        if n > 1:
-            covered = _num(r.get("auto_count"), 0)
-            short = max(n - 1 - covered, 0)
-            multi.append({"r": r, "n": n, "covered": covered, "short": short})
+    # รายการที่ระบุจำนวนหลายชิ้น — เทียบรวมต่อรหัสสินทรัพย์ (ไม่รวม SEQ): จำนวนใน Master กับจำนวนที่นับได้
+    multi = _compare_multi(rows)
 
     # แยกตามหมวด (prefix 3 ตัวอักษรของ Asset Code)
     cats: Dict[str, Dict[str, Any]] = {}
@@ -329,32 +341,28 @@ def _build_summary(wb, req: BranchAuditExportRequest, d, exported_by: str):
     r += 1
 
     # ── ระบุจำนวนหลายชิ้น ──
-    r = _section(sh, r, f"รายการที่ระบุจำนวนหลายชิ้น ({len(d['multi'])} รายการ)", "MULTI-QTY — สแกน 1 ป้าย ระบุจำนวน ระบบตัด Master ให้อัตโนมัติ")
-    sh.put(r, 1, NCOL, "สาขาสแกนป้ายเดียวแล้วระบุจำนวนชิ้น ระบบจะตัด (verify) แถวอื่นของรายการเดียวกันใน Master ให้ตามจำนวน — "
-                       "ถ้าแถวใน Master มีน้อยกว่าจำนวนที่นับได้ ส่วนต่างคือของที่ Master ไม่มีรองรับ ควรให้ HQ ตรวจสอบ",
+    r = _section(sh, r, f"เปรียบเทียบจำนวนกับทะเบียน ({len(d['multi'])} รายการ)", "รายการที่นับโดยสแกน 1 ป้ายแล้วระบุจำนวน")
+    sh.put(r, 1, NCOL, "ส่วนต่าง = นับได้ − จำนวนตามทะเบียน · ติดลบ = ยังไม่พบ · บวก = มีมากกว่าทะเบียน (ให้ HQ ตรวจสอบ)",
            font=_f(9, False, GRAY_TXT, True), wrap=True, valign="top")
     ws.row_dimensions[r].height = 26
     r += 1
     if d["multi"]:
-        base_rows = {}
-        for x in req.rows:
-            bk = _base_of(str(x.get("code") or ""))
-            base_rows[bk] = base_rows.get(bk, 0) + 1
-        _table_head(sh, r, [(1, 3, "Asset Code", "left"), (4, 6, "ชื่อสินทรัพย์", "left"), (7, 7, "นับได้ (ชิ้น)", "center"),
-                            (8, 8, "Master มีแถว", "center"), (9, 9, "ตัดให้แล้ว", "center"), (10, 12, "ส่วนต่าง", "left")])
+        _table_head(sh, r, [(1, 3, "Asset Code", "left"), (4, 6, "ชื่อสินทรัพย์", "left"), (7, 7, "ตามทะเบียน", "center"),
+                            (8, 8, "นับได้", "center"), (9, 9, "ส่วนต่าง", "center"), (10, 12, "ผลตรวจ", "left")])
         r += 1
-        for i, m in enumerate(sorted(d["multi"], key=lambda x: str(x["r"].get("code")))):
+        for i, m in enumerate(d["multi"]):
             fill = _fill(GRAY_BG) if i % 2 else None
-            rr = m["r"]
-            sh.put(r, 1, 3, rr.get("code"), font=_f(10, True), fill=fill, border=True)
-            sh.put(r, 4, 6, rr.get("name"), fill=fill, border=True)
-            sh.put(r, 7, 7, m["n"], font=_f(10, True, BLUE), fill=fill, align="center", border=True)
-            sh.put(r, 8, 8, base_rows.get(_base_of(str(rr.get("code") or "")), 1), fill=fill, align="center", border=True)
-            sh.put(r, 9, 9, m["covered"], fill=fill, align="center", border=True)
-            if m["short"] > 0:
-                sh.put(r, 10, 12, f"นับได้มากกว่า Master {m['short']} ชิ้น", font=_f(9, True, RED), fill=_fill(RED_BG), border=True)
+            sh.put(r, 1, 3, m["code"], font=_f(10, True), fill=fill, border=True)
+            sh.put(r, 4, 6, m["name"], fill=fill, border=True)
+            sh.put(r, 7, 7, m["master"], fill=fill, align="center", border=True, fmt="#,##0")
+            sh.put(r, 8, 8, m["counted"], font=_f(10, True, BLUE), fill=fill, align="center", border=True, fmt="#,##0")
+            sh.put(r, 9, 9, m["diff"], font=_f(10, True), fill=fill, align="center", border=True, fmt="+#,##0;-#,##0;0")
+            if m["diff"] < 0:
+                sh.put(r, 10, 12, f"ไม่ครบ — ยังไม่พบ {-m['diff']} ชิ้น", font=_f(9, True, AMBER), fill=_fill(AMBER_BG), border=True)
+            elif m["diff"] > 0:
+                sh.put(r, 10, 12, f"เกินทะเบียน {m['diff']} ชิ้น", font=_f(9, True, RED), fill=_fill(RED_BG), border=True)
             else:
-                sh.put(r, 10, 12, "ตรงกับ Master", font=_f(9, False, GREEN), fill=fill, border=True)
+                sh.put(r, 10, 12, "ครบตามทะเบียน", font=_f(9, False, GREEN), fill=fill, border=True)
             r += 1
     else:
         r = _empty_note(sh, r)
@@ -541,7 +549,7 @@ def register(app, get_current_user):
             # คืนเป็น HTTPException (มี CORS header) แทน unhandled 500 — ไม่งั้นเบราว์เซอร์ขึ้นแค่ "Failed to fetch/CORS" ดูสาเหตุไม่ได้
             logging.exception("branch audit export failed")
             raise HTTPException(status_code=500, detail=f"สร้างไฟล์ไม่สำเร็จ: {type(e).__name__}: {e}")
-        fname = (req.filename or "branch-audit.xlsx").replace('"', "")
+        fname = (req.filename or "store-audit.xlsx").replace('"', "")
         return StreamingResponse(
             buf,
             media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
