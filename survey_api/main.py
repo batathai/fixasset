@@ -117,18 +117,19 @@ def clean_serial(s: Optional[str]) -> Optional[str]:
     return s or None
 
 
+# serial_norm เป็น generated column ในฐานข้อมูล ห้าม UPDATE ค่าตรงๆ (เขียนแล้ว Postgres ตอบ GeneratedAlways)
 def set_serial(cur, sub_id: int, serial: Optional[str], source: Optional[str]):
     if serial is None:
         cur.execute(
-            "UPDATE survey_submissions SET serial_confirmed=NULL, serial_norm=NULL, serial_source=NULL, "
+            "UPDATE survey_submissions SET serial_confirmed=NULL, serial_source=NULL, "
             "match_result='pending', matched_asset_id=NULL, updated_at=now() WHERE id=%s",
             (sub_id,),
         )
     else:
         cur.execute(
-            "UPDATE survey_submissions SET serial_confirmed=%s, serial_norm=survey_norm(%s), serial_source=%s, "
+            "UPDATE survey_submissions SET serial_confirmed=%s, serial_source=%s, "
             "match_result='pending', matched_asset_id=NULL, updated_at=now() WHERE id=%s",
-            (serial, serial, source, sub_id),
+            (serial, source, sub_id),
         )
 
 
@@ -327,7 +328,7 @@ def save_item(pos_no: int, asset_type: str, body: ItemIn, ctx=Depends(store_ctx)
         if not body.has_device:
             old_photo = row["photo_public_id"]
             cur.execute(
-                "UPDATE survey_submissions SET has_device=false, serial_ocr=NULL, serial_confirmed=NULL, serial_norm=NULL, "
+                "UPDATE survey_submissions SET has_device=false, serial_ocr=NULL, serial_confirmed=NULL, "
                 "serial_source=NULL, photo_url=NULL, photo_public_id=NULL, match_result='pending', matched_asset_id=NULL, "
                 "remark=%s, updated_at=now() WHERE id=%s",
                 (body.remark, row["id"]),
