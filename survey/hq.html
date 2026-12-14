@@ -60,9 +60,9 @@ input:focus{outline:2px solid var(--red)}
 <main id="app"></main>
 <script>
 // ตั้งค่าที่นี่ (anon key ของ Supabase เป็นค่าสาธารณะโดยการออกแบบ ห้ามใส่ service key / DB URL)
-const API = (window.SURVEY_API || 'https://REPLACE-WITH-API-HOST').replace(/\/$/, '');
+const API = (window.SURVEY_API || 'https://fixasset-production.up.railway.app').replace(/\/$/, '');
 const SUPABASE_URL = (window.SUPABASE_URL || 'https://hdgwhhimqugfhhwjakkb.supabase.co').replace(/\/$/, '');
-const SUPABASE_ANON_KEY = window.SUPABASE_ANON_KEY || 'REPLACE-WITH-SUPABASE-ANON-KEY';
+const SUPABASE_ANON_KEY = window.SUPABASE_ANON_KEY || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImhkZ3doaGltcXVnZmhod2pha2tiIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODE3NjE2NzMsImV4cCI6MjA5NzMzNzY3M30.alUGwvgdSN-ixpfwD6vLFSxsYh8Kkqupyn7XxGnoSE0';
 const TYPES = {all_in_one:'All in One', scanner:'Scanner', printer_tm80:'Printer TM-80', cash_drawer:'Cash Drawer', ups:'UPS'};
 const MATCH = {pending:'รอ Serial', match:'ตรงทะเบียน', branch_mismatch:'ผิดสาขา', not_in_register:'ไม่พบในทะเบียน', duplicate:'Serial ซ้ำ'};
 const STAT = {draft:'ร่าง', submitted:'ส่งแล้ว', verified:'ตรวจแล้ว', returned:'ส่งกลับ'};

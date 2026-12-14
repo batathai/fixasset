@@ -68,7 +68,7 @@ input:focus{outline:2px solid var(--red);border-color:var(--red)}
 
 <script>
 // ตั้งค่าที่อยู่ API ที่นี่ (ไม่ใส่ secret/DB URL ใน frontend)
-const API = (window.SURVEY_API || 'https://REPLACE-WITH-API-HOST').replace(/\/$/, '');
+const API = (window.SURVEY_API || 'https://fixasset-production.up.railway.app').replace(/\/$/, '');
 const TYPES = {
   all_in_one:   {name:'All in One (เครื่อง POS)', hint:'ป้าย Serial มักอยู่ด้านหลังหรือใต้เครื่อง'},
   scanner:      {name:'เครื่องสแกนบาร์โค้ด', hint:'ป้าย Serial มักอยู่ใต้ตัวเครื่อง'},
