@@ -34,6 +34,12 @@ input:focus{outline:2px solid var(--red);border-color:var(--red)}
 .dev.ready{border-left-color:var(--ok)}.dev.todo{border-left-color:var(--warn)}.dev.locked{opacity:.8}
 .dev h3{margin:0 0 2px;font-size:16px}
 .hint{font-size:12.5px;color:var(--mut);margin:0 0 10px}
+.lnk{background:none;border:0;color:var(--red);font:inherit;font-weight:600;font-size:13px;padding:2px 0 8px;cursor:pointer;text-decoration:underline}
+.guide{margin:0 0 12px;padding:10px;border:1px solid var(--line);border-radius:12px;background:#fff}
+.guide img{display:block;width:100%;max-width:340px;margin:0 auto 8px;border-radius:8px}
+.guide p{margin:0;font-size:12.5px;line-height:1.55;color:var(--tx)}
+.guide .cap{color:var(--mut);margin-top:6px}
+
 .seg{display:flex;gap:8px;margin-bottom:10px}
 .seg button{flex:1;min-height:44px;border-radius:10px;border:1.5px solid var(--line);background:#fff;font:inherit;font-size:14px;color:var(--tx)}
 .seg button.on{background:var(--navy);border-color:var(--navy);color:#fff;font-weight:600}
@@ -70,11 +76,11 @@ input:focus{outline:2px solid var(--red);border-color:var(--red)}
 // ตั้งค่าที่อยู่ API ที่นี่ (ไม่ใส่ secret/DB URL ใน frontend)
 const API = (window.SURVEY_API || 'https://fixasset-production.up.railway.app').replace(/\/$/, '');
 const TYPES = {
-  all_in_one:   {name:'All in One (เครื่อง POS)', hint:'ป้าย Serial มักอยู่ด้านหลังหรือใต้เครื่อง'},
-  scanner:      {name:'เครื่องสแกนบาร์โค้ด', hint:'ป้าย Serial มักอยู่ใต้ตัวเครื่อง'},
-  printer_tm80: {name:'เครื่องพิมพ์ใบเสร็จ TM-80', hint:'ป้าย Serial มักอยู่ใต้เครื่องหรือด้านหลัง'},
-  cash_drawer:  {name:'ลิ้นชักเก็บเงิน', hint:'ป้าย Serial มักอยู่ใต้ลิ้นชักหรือด้านใน'},
-  ups:          {name:'เครื่องสำรองไฟ UPS', hint:'ป้าย Serial มักอยู่ด้านข้างหรือใต้เครื่อง'}
+  all_in_one:   {name:'All in One (เครื่อง POS)', hint:'ป้าย Serial มักอยู่ด้านหลังหรือใต้เครื่อง', g:'ป้ายอยู่ด้านหลังเครื่อง ใกล้ช่องพอร์ต ใช้เลขในกรอบแดงบรรทัด SN: บนป้ายสีเทาเขียว (ตัวอย่างรุ่น CODE SOFT) อย่าถ่ายป้ายเงินใหญ่ด้านล่างที่เป็น Model / P/N'},
+  scanner:      {name:'เครื่องสแกนบาร์โค้ด', hint:'ป้าย Serial มักอยู่ที่ด้ามจับหรือใต้ตัวเครื่อง', g:'ป้ายอยู่ที่ด้ามจับ เหนือไกสีเหลือง (ตัวอย่างรุ่น Codesoft CS-6600 HD) Serial คือเลขบรรทัดบนสุดของป้ายด้านขวา ไม่ใช่ชื่อรุ่น CS-6600 HD'},
+  printer_tm80: {name:'เครื่องพิมพ์ใบเสร็จ TM-80', hint:'ป้าย Serial มักอยู่ใต้เครื่องหรือด้านหลัง', g:'ป้ายอยู่ใต้เครื่องหรือด้านข้าง ใช้เลขหลังคำว่า SERIAL No. (ตัวอย่าง Epson TM-T82X) ไม่ใช่ Model หรือเลขอื่นบนป้าย'},
+  cash_drawer:  {name:'ลิ้นชักเก็บเงิน', hint:'ป้าย Serial มักอยู่ใต้ลิ้นชักหรือด้านใน', g:'ป้ายอยู่ใต้ลิ้นชัก ใช้ตัวเลขยาวใต้บาร์โค้ดในกรอบแดง (ตัวอย่างรุ่น CODESOFT) ไม่ใช่ KEY ID หรือรหัสรุ่นเช่น 5B+8C ระวังเงินในลิ้นชักก่อนยกหรือเอียงเครื่อง'},
+  ups:          {name:'เครื่องสำรองไฟ UPS', hint:'ป้าย Serial มักอยู่ด้านข้างหรือใต้เครื่อง', g:'ป้ายขาวอยู่ใต้ช่องปลั๊ก ใช้เลขหลังคำว่า Serial No. ในกรอบแดง (ตัวอย่าง SYNDOME ICON-800-LED) เลขยาวและมีตัวอักษรปน ให้ถ่ายรูปป้ายเสมอ'}
 };
 const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -147,6 +153,13 @@ function renderForm(){
   $('#app').innerHTML = html;
   paintBar();
 }
+const GUIDE_OPEN = new Set();
+function toggleGuide(type){
+  const open = !GUIDE_OPEN.has(type);
+  if(open) GUIDE_OPEN.add(type); else GUIDE_OPEN.delete(type);
+  document.querySelectorAll('.guide[data-g="' + type + '"]').forEach(el => { el.hidden = !open; });
+  document.querySelectorAll('.lnk[onclick*="' + type + '"]').forEach(b => b.setAttribute('aria-expanded', open ? 'true' : 'false'));
+}
 function devCard(i){
   const t = TYPES[i.asset_type], done = isDone(i), ready = isReady(i), key = i.pos_no + '/' + i.asset_type;
   const cls = 'card dev ' + (done ? 'locked ready' : (ready ? 'ready' : 'todo'));
@@ -155,7 +168,12 @@ function devCard(i){
   h += '<div class="seg"><button class="' + (i.has_device ? 'on' : '') + '" ' + (done ? 'disabled' : '') + ' onclick="setHas(' + i.pos_no + ',\'' + i.asset_type + '\',true)">มีอุปกรณ์</button>' +
        '<button class="' + (!i.has_device ? 'on' : '') + '" ' + (done ? 'disabled' : '') + ' onclick="setHas(' + i.pos_no + ',\'' + i.asset_type + '\',false)">ไม่มีอุปกรณ์</button></div>';
   if(i.has_device){
-    h += '<p class="hint">' + esc(t.hint) + '</p><div class="photo">' +
+    h += '<p class="hint" style="margin-bottom:4px">' + esc(t.hint) + '</p>' +
+         '<button type="button" class="lnk" onclick="toggleGuide(\'' + i.asset_type + '\')" aria-expanded="' + (GUIDE_OPEN.has(i.asset_type) ? 'true' : 'false') + '">📷 ดูตัวอย่างป้าย</button>' +
+         '<div class="guide" data-g="' + i.asset_type + '"' + (GUIDE_OPEN.has(i.asset_type) ? '' : ' hidden') + '>' +
+         '<img loading="lazy" src="assets/guides/' + i.asset_type + '.webp" alt="ตัวอย่างตำแหน่งป้าย Serial: ' + esc(t.name) + '">' +
+         '<p>' + esc(t.g) + '</p><p class="cap">ภาพตัวอย่าง เลข Serial จริงถูกเบลอ กรอบแดง = ตำแหน่ง Serial · ถ่ายใกล้ให้เห็นตัวเลขชัด ไม่สะท้อนแสง</p></div>' +
+         '<div class="photo">' +
          (i.photo_url ? '<img src="' + esc(i.photo_url) + '" alt="รูปป้าย Serial">' : '<div style="width:84px;height:84px;border-radius:10px;border:1.5px dashed var(--line);display:flex;align-items:center;justify-content:center;color:var(--mut);font-size:12px;text-align:center">ยังไม่มีรูป</div>') +
          (done ? '' : '<label class="btn sec" style="cursor:pointer">' + (i.photo_url ? 'ถ่ายใหม่' : '📷 ถ่ายรูปป้าย') + '<input type="file" accept="image/*" capture="environment" hidden onchange="pickPhoto(' + i.pos_no + ',\'' + i.asset_type + '\',this)"></label>') + '</div>';
     h += '<label class="lbl">เลข Serial (ไม่บังคับ)</label><input type="text" autocapitalize="characters" autocomplete="off" spellcheck="false" maxlength="60" value="' + esc(i.serial || '') + '" ' + ((done || i.serial_source === 'hq') ? 'disabled' : '') + ' onchange="saveSerial(' + i.pos_no + ',\'' + i.asset_type + '\',this.value)" placeholder="พิมพ์เลข Serial ถ้าอ่านออก">';
