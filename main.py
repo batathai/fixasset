@@ -1,4 +1,4 @@
-from fastapi import FastAPI, HTTPException, Depends, Header, UploadFile, File
+from fastapi import FastAPI, HTTPException, Depends, Header, UploadFile, File, Form
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
@@ -10,6 +10,9 @@ import httpx
 import xlrd, openpyxl
 from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
 from openpyxl.utils import get_column_letter
+
+import json
+import systempro_import
 
 load_dotenv()
 
@@ -1813,6 +1816,51 @@ async def hq_import_assets_confirm(file: UploadFile = File(...), user=Depends(ge
     return {"ok": True, "batch_id": batch_id, "inserted": inserted, "skipped_duplicates": skipped}
 
 
+# ── Import จาก System Pro (Asset ใหม่ + Write-off) — ดู systempro_import.py ──
+async def _systempro_read(file: UploadFile, user):
+    if user["role"] != "hq_admin":
+        raise HTTPException(status_code=403, detail="HQ admin only")
+    content = await _read_upload_with_size_limit(file)
+    try:
+        return systempro_import.parse(content, file.filename)
+    except systempro_import.ImportFileError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.post("/hq/assets/systempro/preview")
+async def hq_systempro_preview(file: UploadFile = File(...), user=Depends(get_current_user), db=Depends(get_db)):
+    parsed = await _systempro_read(file, user)
+    plan = systempro_import.plan(db.cursor(), parsed["rows"])
+    return {"file_name": file.filename, **systempro_import.summary(parsed, plan)}
+
+
+@app.post("/hq/assets/systempro/confirm")
+async def hq_systempro_confirm(file: UploadFile = File(...), include_review: str = Form("[]"),
+                               user=Depends(get_current_user), db=Depends(get_db)):
+    parsed = await _systempro_read(file, user)
+    try:
+        chosen = [str(x) for x in json.loads(include_review)]
+    except (ValueError, TypeError):
+        raise HTTPException(status_code=400, detail="include_review ต้องเป็น JSON list")
+    batch_id = uuid.uuid4().hex
+    cur = db.cursor()
+    try:
+        # คำนวณ plan ใหม่ฝั่ง server เสมอ ไม่เชื่อรายการจาก client
+        plan = systempro_import.plan(cur, parsed["rows"])
+        done = systempro_import.apply(cur, plan, batch_id, user["employee_id"], chosen)
+        total = done["inserted"] + done["written_off"]
+        if total:
+            cur.execute("""
+                INSERT INTO import_batches (batch_id, file_name, row_count, imported_by, status)
+                VALUES (%s,%s,%s,%s,'active')
+            """, (batch_id, file.filename, total, user["employee_id"]))
+        db.commit()
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=500, detail=f"Import ล้มเหลว ไม่มีข้อมูลเข้าระบบ: {e}")
+    return {"ok": True, "batch_id": batch_id if total else None, **done}
+
+
 @app.get("/hq/assets/import-batches")
 def hq_list_import_batches(db=Depends(get_db), user=Depends(get_current_user)):
     if user["role"] != "hq_admin":
@@ -1852,9 +1900,16 @@ def hq_undo_import_batch(batch_id: str, force: bool = False, db=Depends(get_db),
 
     cur.execute("UPDATE assets SET is_active = false WHERE import_batch_id = %s", (batch_id,))
     undone_count = cur.rowcount
+    # คืนสถานะรายการที่ batch นี้ตัดจำหน่าย (Import จาก System Pro)
+    cur.execute("""
+        UPDATE assets SET status = 'active', write_off_reason = NULL, write_off_remark = NULL,
+               written_off_by = NULL, written_off_at = NULL
+         WHERE status = 'disposed' AND write_off_remark LIKE %s
+    """, (f"%[wo:{batch_id}]%",))
+    restored_count = cur.rowcount
     cur.execute("UPDATE import_batches SET status = 'undone' WHERE batch_id = %s", (batch_id,))
     db.commit()
-    return {"ok": True, "batch_id": batch_id, "undone_rows": undone_count, "linked_scans_warned": scan_count}
+    return {"ok": True, "batch_id": batch_id, "undone_rows": undone_count, "restored_writeoffs": restored_count, "linked_scans_warned": scan_count}
 
 
 # ════════════════════════════════════════════════════════════════

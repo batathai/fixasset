@@ -105,8 +105,8 @@ def _method_of(r: Dict[str, Any]) -> str:
     return "สแกนตรง"
 
 
-def _compare_multi(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    """รหัสสินทรัพย์ที่มีการระบุจำนวน >1: diff < 0 = ยังไม่พบ, 0 = ครบ, > 0 = เกินทะเบียน"""
+def _compare_with_master(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """ทุกรหัสสินทรัพย์: diff < 0 = ยังไม่พบ, 0 = ครบ, > 0 = เกินทะเบียน"""
     groups: Dict[str, List[Dict[str, Any]]] = {}
     for r in rows:
         groups.setdefault(_base_of(str(r.get("code") or "")), []).append(r)
@@ -114,8 +114,6 @@ def _compare_multi(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     result = []
     for base, items in sorted(groups.items()):
         direct = [r for r in items if r.get("status") != "pending" and not r.get("auto")]
-        if not any(_num(r.get("counted"), 1) > 1 for r in direct):
-            continue
         master = sum(max(_num(r.get("qty"), 1), 1) for r in items)
         counted = sum(max(_num(r.get("counted"), 1), 1) for r in direct)
         result.append({"code": base, "name": items[0].get("name"), "master": master,
@@ -137,8 +135,8 @@ def _compute(req: BranchAuditExportRequest):
     # จำนวนชิ้นจริง = ผลรวม Counted ของแถวที่สแกนตรง (แถวแม่ = จำนวนที่ระบุ รวมแถวลูกที่ตัดอัตโนมัติแล้ว — ห้ามนับซ้ำ)
     pieces = sum(max(_num(r.get("counted"), 1), 1) for r in direct)
 
-    # รายการที่ระบุจำนวนหลายชิ้น — เทียบรวมต่อรหัสสินทรัพย์ (ไม่รวม SEQ): จำนวนใน Master กับจำนวนที่นับได้
-    multi = _compare_multi(rows)
+    # ทุกรหัสสินทรัพย์ (ไม่รวม SEQ): จำนวนตามทะเบียนเทียบกับจำนวนที่นับได้
+    compare = _compare_with_master(rows)
 
     # แยกตามหมวด (prefix 3 ตัวอักษรของ Asset Code)
     cats: Dict[str, Dict[str, Any]] = {}
@@ -163,7 +161,7 @@ def _compute(req: BranchAuditExportRequest):
 
     return {
         "total": len(rows), "pending": pending, "counted": counted, "serial_bad": serial_bad,
-        "damaged": damaged, "direct": direct, "auto": auto, "pieces": pieces, "multi": multi,
+        "damaged": damaged, "direct": direct, "auto": auto, "pieces": pieces, "compare": compare,
         "cats": cats, "pending_groups": grp, "extras": extras, "noqr": noqr,
     }
 
@@ -341,16 +339,16 @@ def _build_summary(wb, req: BranchAuditExportRequest, d, exported_by: str):
     r += 1
 
     # ── ระบุจำนวนหลายชิ้น ──
-    r = _section(sh, r, f"เปรียบเทียบจำนวนกับทะเบียน ({len(d['multi'])} รายการ)", "รายการที่นับโดยสแกน 1 ป้ายแล้วระบุจำนวน")
+    r = _section(sh, r, f"สรุปผลตรวจนับเทียบกับทะเบียน ({len(d['compare'])} รหัส)", "รวมตามรหัสสินทรัพย์ ครบทุกรายการ")
     sh.put(r, 1, NCOL, "ส่วนต่าง = นับได้ − จำนวนตามทะเบียน · ติดลบ = ยังไม่พบ · บวก = มีมากกว่าทะเบียน (ให้ HQ ตรวจสอบ)",
            font=_f(9, False, GRAY_TXT, True), wrap=True, valign="top")
     ws.row_dimensions[r].height = 26
     r += 1
-    if d["multi"]:
+    if d["compare"]:
         _table_head(sh, r, [(1, 3, "Asset Code", "left"), (4, 6, "ชื่อสินทรัพย์", "left"), (7, 7, "ตามทะเบียน", "center"),
                             (8, 8, "นับได้", "center"), (9, 9, "ส่วนต่าง", "center"), (10, 12, "ผลตรวจ", "left")])
         r += 1
-        for i, m in enumerate(d["multi"]):
+        for i, m in enumerate(d["compare"]):
             fill = _fill(GRAY_BG) if i % 2 else None
             sh.put(r, 1, 3, m["code"], font=_f(10, True), fill=fill, border=True)
             sh.put(r, 4, 6, m["name"], fill=fill, border=True)
@@ -364,6 +362,16 @@ def _build_summary(wb, req: BranchAuditExportRequest, d, exported_by: str):
             else:
                 sh.put(r, 10, 12, "ครบตามทะเบียน", font=_f(9, False, GREEN), fill=fill, border=True)
             r += 1
+        short = -sum(m["diff"] for m in d["compare"] if m["diff"] < 0)
+        over = sum(m["diff"] for m in d["compare"] if m["diff"] > 0)
+        total_fill = _fill(RED_BG)
+        sh.put(r, 1, 6, "รวมทั้งสาขา", font=_f(10, True), fill=total_fill, align="right", border=True)
+        sh.put(r, 7, 7, sum(m["master"] for m in d["compare"]), font=_f(10, True), fill=total_fill, align="center", border=True, fmt="#,##0")
+        sh.put(r, 8, 8, sum(m["counted"] for m in d["compare"]), font=_f(10, True, BLUE), fill=total_fill, align="center", border=True, fmt="#,##0")
+        # ไม่หักกลบ ขาด/เกิน เป็นตัวเลขเดียว เพราะจะทำให้เข้าใจว่าขาดน้อยกว่าจริง
+        sh.put(r, 9, 9, "", fill=total_fill, border=True)
+        sh.put(r, 10, 12, f"ยังไม่พบ {short} ชิ้น · เกิน {over} ชิ้น", font=_f(9, True), fill=total_fill, border=True)
+        r += 1
     else:
         r = _empty_note(sh, r)
     r += 1
