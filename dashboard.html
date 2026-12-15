@@ -229,7 +229,8 @@
   .svz-title span{font-weight:400;color:var(--ink-3);font-size:12px;}
   .svok{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;margin-right:7px;border-radius:50%;background:#17753A;color:#fff;font-size:12px;font-weight:700;line-height:1;vertical-align:middle;}
   .sv-rv{display:flex;align-items:center;gap:12px;justify-content:space-between;background:#fff;border:1px solid var(--line);border-left:4px solid #D97706;border-radius:10px;padding:10px 14px;margin-bottom:6px;flex-wrap:wrap;}
-  .sv-rv.ok{border-left-color:#17753A;background:#F0FAF3;justify-content:flex-start;} .sv-rv.ok .btn-outline{margin-left:auto;} .sv-rv small{display:block;color:var(--ink-3);font-size:12px;margin-top:2px;font-weight:400;} .sv-st{display:inline-block;padding:2px 9px;border-radius:999px;font-size:12px;font-weight:600;white-space:nowrap;}.st-nofill{background:#FEE2E2;color:#B91C1C;}.st-working{background:#FEF3C7;color:#92400E;}.st-sub{background:#DBEAFE;color:#1D4ED8;}.st-clean{background:#DCFCE7;color:#166534;}.st-iss{background:#EDE9FE;color:#6D28D9;}.sv-kpi-on{outline:2px solid var(--red-500,#D5001C);}
+  .sv-rv.ok{border-left-color:#17753A;background:#F0FAF3;justify-content:flex-start;} .sv-rv.ok .btn-outline{margin-left:auto;} .sv-rv small{display:block;color:var(--ink-3);font-size:12px;margin-top:2px;font-weight:400;} .sv-th:hover{color:var(--red-500,#D5001C);}.sv-arr{font-size:10px;color:var(--red-500,#D5001C);}
+.sv-st{display:inline-block;padding:2px 9px;border-radius:999px;font-size:12px;font-weight:600;white-space:nowrap;}.st-nofill{background:#FEE2E2;color:#B91C1C;}.st-working{background:#FEF3C7;color:#92400E;}.st-sub{background:#DBEAFE;color:#1D4ED8;}.st-clean{background:#DCFCE7;color:#166534;}.st-iss{background:#EDE9FE;color:#6D28D9;}.sv-kpi-on{outline:2px solid var(--red-500,#D5001C);}
 .sv-rv-note{color:var(--ink-3);font-size:11.5px;margin-left:6px;}
   .svr-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;}
   .svr{text-align:left;font:inherit;cursor:pointer;background:#fff;border:1.5px solid var(--line);border-left:4px solid var(--c);border-radius:10px;padding:8px 10px;display:flex;flex-direction:column;gap:4px;transition:border-color .12s,background .12s;}
@@ -1388,7 +1389,7 @@
           <p id="svCount" class="result-count" style="margin-top:10px;"></p>
           <div class="as-table-wrap">
             <table class="as-table">
-              <thead><tr><th>สาขา</th><th>ชื่อ</th><th>สถานะ</th><th style="text-align:right">ส่งแล้ว</th><th style="text-align:right">ตรวจแล้ว</th><th style="text-align:right">รอเช็คอีกรอบ</th><th style="text-align:right">รอ Serial</th><th style="text-align:right">ผิดปกติ</th></tr></thead>
+              <thead><tr><th class="sv-th" data-k="code" onclick="svSort('code')" style="cursor:pointer;user-select:none;">สาขา<span class="sv-arr"></span></th><th class="sv-th" data-k="name" onclick="svSort('name')" style="cursor:pointer;user-select:none;">ชื่อ<span class="sv-arr"></span></th><th class="sv-th" data-k="state" onclick="svSort('state')" style="cursor:pointer;user-select:none;">สถานะ<span class="sv-arr"></span></th><th class="sv-th" data-k="submitted" onclick="svSort('submitted')" style="cursor:pointer;user-select:none;text-align:right">ส่งแล้ว<span class="sv-arr"></span></th><th class="sv-th" data-k="verified" onclick="svSort('verified')" style="cursor:pointer;user-select:none;text-align:right">ตรวจแล้ว<span class="sv-arr"></span></th><th class="sv-th" data-k="returned" onclick="svSort('returned')" style="cursor:pointer;user-select:none;text-align:right">รอเช็คอีกรอบ<span class="sv-arr"></span></th><th class="sv-th" data-k="need_serial" onclick="svSort('need_serial')" style="cursor:pointer;user-select:none;text-align:right">รอ Serial<span class="sv-arr"></span></th><th class="sv-th" data-k="issues" onclick="svSort('issues')" style="cursor:pointer;user-select:none;text-align:right">ผิดปกติ<span class="sv-arr"></span></th></tr></thead>
               <tbody id="svRows"></tbody>
             </table>
           </div>
@@ -4891,6 +4892,10 @@ function svPaintKpi(){
   document.getElementById('svKpi').innerHTML = cards.map(function(k){ return '<div class="as-kpi-card ' + k[0] + (document.getElementById('svTab').value === k[5] ? ' sv-kpi-on' : '') + '" onclick="svSetTab(\'' + k[5] + '\')"><p class="as-kpi-label">' + k[1] + '</p><p class="as-kpi-value" style="' + k[3] + '">' + k[2] + '</p><p class="as-kpi-sub">' + k[4] + '</p></div>'; }).join('') +
     '<div style="grid-column:1/-1;font-size:12px;color:var(--ink-3);margin-top:-2px;">รวม ' + S.length + ' สาขา' + (SV.zone ? ' (เขต ' + _hmEsc(SV.zone) + ')' : '') + ' · แต่ละสาขาอยู่ในช่องเดียวเท่านั้น · กดการ์ดเพื่อดูรายชื่อสาขา' + (document.getElementById('svTab').value !== 'all' ? ' · <a href="#" onclick="svSetTab(\'all\');return false;">แสดงทุกสาขา</a>' : '') + '</div>';
 }
+var SV_SORT = {k:'', dir:1};
+var SV_STATE_RANK = {nofill:0, working:1, sub:2, doneiss:3, cleanok:4};
+function svSort(k){ if(SV_SORT.k === k){ if(SV_SORT.dir === 1) SV_SORT.dir = -1; else { SV_SORT.k = ''; SV_SORT.dir = 1; } } else { SV_SORT.k = k; SV_SORT.dir = (k === 'code' || k === 'name' || k === 'state') ? 1 : -1; } svPaintList(); }
+function svSortVal(s, k){ if(k === 'code') return s.store_code; if(k === 'name') return String(s.name || '').toLowerCase(); if(k === 'state') return SV_STATE_RANK[svStateKey(s)]; return +s[k] || 0; }
 function svSetTab(t){ var cur = document.getElementById('svTab').value; document.getElementById('svTab').value = (cur === t && t !== 'all') ? 'all' : t; svPaintKpi(); svPaintList(); }
 function svPaintList(){
   var q = (document.getElementById('svSearch').value || '').toLowerCase(), tab = document.getElementById('svTab').value;
@@ -4899,6 +4904,8 @@ function svPaintList(){
     if(SV.res && !(+s[SV.res] > 0)) return false;
     return {all:true, started:+s.rows > 0, sent:+s.rows > 0 && +s.draft === 0 && +s.returned === 0, not:+s.rows === 0 || +s.draft > 0, need:+s.need_serial > 0, iss:+s.issues > 0, nofill:svStateKey(s)==='nofill', working:svStateKey(s)==='working', cleanok:svStateKey(s)==='cleanok', doneiss:svStateKey(s)==='doneiss', sub:svStoreState(s) === 'sub', done:svStoreState(s) === 'done', undone:svStoreState(s) !== 'done'}[tab];
   });
+  if(SV_SORT.k){ f = f.slice().sort(function(a, b){ var x = svSortVal(a, SV_SORT.k), y = svSortVal(b, SV_SORT.k); var c = (typeof x === 'string') ? x.localeCompare(y, 'th', {numeric:true}) : x - y; return (c || a.store_code.localeCompare(b.store_code)) * (typeof x === 'string' || SV_SORT.k === 'state' ? SV_SORT.dir : SV_SORT.dir); }); }
+  Array.prototype.forEach.call(document.querySelectorAll('.sv-th'), function(th){ th.querySelector('.sv-arr').textContent = th.getAttribute('data-k') === SV_SORT.k ? (SV_SORT.dir === 1 ? ' ▲' : ' ▼') : ''; });
   document.getElementById('svCount').textContent = SV.rid ? ('พบ ' + f.length + ' สาขา จาก ' + svScope().length + (SV.zone ? ' (เขต ' + SV.zone + ')' : '') + (SV.res ? ' · กรองตามผลจับคู่' : '')) : 'ยังไม่มีรอบสำรวจ — กด "+ สร้างรอบใหม่"';
   var num = function(v, red){ return '<td style="text-align:right;' + (red && +v > 0 ? 'color:var(--red-fg);font-weight:600;' : '') + '">' + v + '</td>'; };
   document.getElementById('svRows').innerHTML = f.length ? f.map(function(s){
@@ -5802,7 +5809,7 @@ function toggleSidebar(force){
 /* ── AUTO-UPDATE: เช็กเวอร์ชันหน้าเว็บ (กันเครื่องหน้างานค้างหน้าเก่าในแคช) ──
    ทุกครั้งที่ deploy ต้องแก้ APP_VERSION ในไฟล์ .html ทั้ง 3 ไฟล์ และ version.json ให้เป็นเลขเดียวกัน */
 (function () {
-  var APP_VERSION = '2026-12-15.16';
+  var APP_VERSION = '2026-12-15.17';
   var busy = false;
   function atLogin() { return (function(){var o=document.getElementById('loginOverlay');return !!o && getComputedStyle(o).display!=='none';})(); }
   function go(v) {
