@@ -221,6 +221,15 @@
   .sv2-head{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:12px 16px;border-bottom:1px solid var(--line);background:var(--surface-1);}
   .sv2-body{display:flex;gap:16px;padding:16px;flex-wrap:wrap;flex:1;}
   .sv2-photo{width:260px;flex:none;}
+  .svd-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:12px 0;}
+  .svd-card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-md);padding:14px 16px;}
+  .svd-card h4{margin:0 0 10px;font-size:14px;font-weight:700;color:var(--ink-1);}
+  .svd-bar{display:flex;height:12px;border-radius:6px;overflow:hidden;background:#eef0f4;margin-bottom:10px;}
+  .svd-leg{display:flex;align-items:center;gap:8px;font-size:13px;padding:3px 0;color:var(--ink-2);}
+  .svd-leg i{width:10px;height:10px;border-radius:3px;flex:none;}
+  .svd-leg b{margin-left:auto;font-variant-numeric:tabular-nums;color:var(--ink-1);}
+  .svd-leg span.pc{width:42px;text-align:right;color:var(--ink-3);font-size:12px;}
+  @media (max-width:900px){ .svd-grid{grid-template-columns:1fr;} }
   .sv2-pwrap{position:relative;width:100%;aspect-ratio:1/1;max-height:340px;background:#111;border-radius:10px;overflow:hidden;}
   .sv2-photo img{width:100%;height:100%;object-fit:contain;background:#111;cursor:zoom-in;display:block;transition:transform .2s;}
   .sv2-rot{position:absolute;right:8px;bottom:8px;display:flex;gap:6px;}
@@ -1319,6 +1328,7 @@
         <div id="svListView">
           <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
             <select class="as-select" id="svRound" onchange="svPickRound(this.value)" style="min-width:190px;"></select>
+            <select class="as-select" id="svZone" onchange="svPickZone(this.value)" style="min-width:150px;" title="กรองตามเขต"></select>
             <span id="svRoundPill"></span>
             <span id="svRoundActs" style="display:inline-flex;gap:8px;flex-wrap:wrap;"></span>
             <span style="flex:1"></span>
@@ -1334,6 +1344,7 @@
           </div>
 
           <div class="as-kpi-grid" id="svKpi" style="grid-template-columns:repeat(6,minmax(0,1fr));"></div>
+          <div id="svDash"></div>
 
           <div class="as-toolbar">
             <p class="as-toolbar-title">สาขาที่สำรวจ <span style="font-weight:400;color:var(--ink-3);">ผลสำรวจอุปกรณ์ POS (ถ่ายรูปป้าย Serial)</span></p>
@@ -4704,12 +4715,12 @@ function _focusNoScroll(id){
 
 /* ============ Store Survey (หน้าเนทีฟ) — เรียก Survey API ด้วย token Fix Asset ============ */
 var SV_API = 'https://fixasset-production.up.railway.app';
-var SV = {rounds:[], rid:null, summary:[], cur:null, loaded:false};
+var SV = {rounds:[], rid:null, summary:[], cur:null, loaded:false, zone:''};
 var SV_TYPES = {all_in_one:'All in One', scanner:'Scanner', printer_tm80:'Printer TM-80', cash_drawer:'Cash Drawer', ups:'UPS'};
 var SV_MATCH = {pending:['รอ Serial','pending'], match:['ตรงทะเบียน','verified'], branch_mismatch:['ผิดสาขา','damaged'], not_in_register:['ไม่พบในทะเบียน','unmatched'], duplicate:['Serial ซ้ำ','missing']};
 var SV_STAT = {draft:['ร่าง','pending'], submitted:['ส่งแล้ว','damaged'], verified:['ตรวจแล้ว','verified'], returned:['รอเช็คอีกรอบ','missing']};
 function svPill(m){ return '<span class="status-pill ' + m[1] + '"><span class="sp-dot"></span>' + m[0] + '</span>'; }
-function svReset(){ SV = {rounds:[], rid:null, summary:[], cur:null, loaded:false}; }
+function svReset(){ SV = {rounds:[], rid:null, summary:[], cur:null, loaded:false, zone:''}; }
 async function svApi(path, opt){
   opt = opt || {}; opt.headers = Object.assign({Authorization:'Bearer ' + authToken}, opt.headers || {});
   if(opt.body && !opt.headers['Content-Type']) opt.headers['Content-Type'] = 'application/json';
@@ -4763,12 +4774,46 @@ function svCopyLink(){
   else { window.prompt('คัดลอกลิงก์นี้', url); }
 }
 async function svLoadList(){
-  if(!SV.rid){ SV.summary = []; svPaintKpi(); svPaintList(); return; }
+  if(!SV.rid){ SV.summary = []; svFillZones(); svPaintKpi(); svPaintDash(); svPaintList(); return; }
   SV.summary = await svApi('/hq/summary?round_id=' + SV.rid); SV.loaded = true;
-  svPaintKpi(); svPaintList();
+  svFillZones(); svPaintKpi(); svPaintDash(); svPaintList();
+}
+function svZoneLabel(s){ return s.zone_code || 'ไม่ระบุเขต'; }
+function svScope(){ return SV.zone ? SV.summary.filter(function(s){ return svZoneLabel(s) === SV.zone; }) : SV.summary; }
+function svPickZone(v){ SV.zone = v; var z = document.getElementById('svZone'); if(z) z.value = v; svPaintKpi(); svPaintDash(); svPaintList(); }
+function svFillZones(){
+  var el = document.getElementById('svZone'); if(!el) return; var c = {};
+  SV.summary.forEach(function(s){ var k = svZoneLabel(s); c[k] = (c[k] || 0) + 1; });
+  var keys = Object.keys(c).sort(function(a, b){ return a.localeCompare(b, 'en', {numeric:true}); });
+  if(SV.zone && !c[SV.zone]) SV.zone = '';
+  el.innerHTML = '<option value="">ทุกเขต (' + SV.summary.length + ' สาขา)</option>' + keys.map(function(k){ return '<option value="' + _hmEsc(k) + '">เขต ' + _hmEsc(k) + ' (' + c[k] + ' สาขา)</option>'; }).join('');
+  el.value = SV.zone;
+}
+function svStoreState(s){ if(+s.rows === 0) return 'not'; if(+s.draft > 0) return 'fill'; if(+s.returned > 0) return 'recheck'; if(+s.submitted > 0) return 'sub'; return 'done'; }
+function svBarBlock(title, parts, total, unit){
+  var seg = parts.map(function(p){ return p[1] > 0 ? '<div title="' + _hmEsc(p[0]) + ' ' + p[1] + '" style="width:' + (total ? p[1] * 100 / total : 0) + '%;background:' + p[2] + ';"></div>' : ''; }).join('');
+  var leg = parts.map(function(p){ return '<div class="svd-leg"><i style="background:' + p[2] + '"></i>' + _hmEsc(p[0]) + '<b>' + p[1] + '</b><span class="pc">' + (total ? Math.round(p[1] * 100 / total) : 0) + '%</span></div>'; }).join('');
+  return '<div class="svd-card"><h4>' + title + ' <span style="font-weight:400;color:var(--ink-3);font-size:12px;">(' + total + ' ' + unit + ')</span></h4><div class="svd-bar">' + seg + '</div>' + leg + '</div>';
+}
+function svPaintDash(){
+  var el = document.getElementById('svDash'); if(!el) return;
+  if(!SV.rid || !SV.summary.length){ el.innerHTML = ''; return; }
+  var S = svScope(), st = {not:0, fill:0, recheck:0, sub:0, done:0}, m = {m_match:0, m_notreg:0, m_wo:0, m_branch:0, m_dup:0, m_pending:0, no_device:0};
+  S.forEach(function(s){ st[svStoreState(s)]++; Object.keys(m).forEach(function(k){ m[k] += (+s[k] || 0); }); });
+  var devTotal = Object.keys(m).reduce(function(a, k){ return a + m[k]; }, 0);
+  var prog = svBarBlock('ความคืบหน้ารายสาขา', [['ยังไม่เริ่ม', st.not, '#CBD0DA'], ['กำลังกรอก', st.fill, '#D97706'], ['ส่งแล้ว รอ HQ ตรวจ', st.sub, '#2563EB'], ['รอเช็คอีกรอบ (ส่งกลับให้สาขา)', st.recheck, '#C2410C'], ['ตรวจแล้ว', st.done, '#17753A']], S.length, 'สาขา');
+  var mt = svBarBlock('ผลจับคู่กับทะเบียน (รายการที่สาขาส่ง)', [['ตรงทะเบียน', m.m_match, '#17753A'], ['ไม่พบในทะเบียน', m.m_notreg, '#6D28D9'], ['ตัดจำหน่ายแล้ว (T) แต่ยังใช้งานอยู่', m.m_wo, '#334155'], ['ผิดสาขา', m.m_branch, '#DC2626'], ['Serial ซ้ำ', m.m_dup, '#7F1D1D'], ['รอ Serial', m.m_pending, '#D97706'], ['แจ้งว่าไม่มีอุปกรณ์', m.no_device, '#CBD0DA']], devTotal, 'รายการ');
+  var zt = '';
+  if(!SV.zone){
+    var z = {}; SV.summary.forEach(function(s){ var k = svZoneLabel(s); var o = z[k] || (z[k] = {n:0, started:0, sub:0, recheck:0, done:0, iss:0}); o.n++; var t = svStoreState(s); if(t !== 'not') o.started++; if(t === 'sub') o.sub++; if(t === 'recheck') o.recheck++; if(t === 'done') o.done++; o.iss += (+s.issues || 0); });
+    var ks = Object.keys(z).sort(function(a, b){ return a.localeCompare(b, 'en', {numeric:true}); });
+    var c = function(v, red){ return '<td style="text-align:right;' + (red && v > 0 ? 'color:var(--red-fg);font-weight:600;' : '') + '">' + v + '</td>'; };
+    zt = '<div class="svd-card" style="margin-bottom:12px;"><h4>สรุปรายเขต <span style="font-weight:400;color:var(--ink-3);font-size:12px;">(คลิกแถวเพื่อดูเฉพาะเขต)</span></h4><div class="as-table-wrap"><table class="as-table"><thead><tr><th>เขต</th><th style="text-align:right">สาขา</th><th style="text-align:right">เริ่มแล้ว</th><th style="text-align:right">รอ HQ ตรวจ</th><th style="text-align:right">รอเช็คอีกรอบ</th><th style="text-align:right">ตรวจแล้ว</th><th style="text-align:right">ผิดปกติ</th></tr></thead><tbody>' + ks.map(function(k){ var o = z[k]; return '<tr style="cursor:pointer" onclick="svPickZone(\'' + k.replace(/'/g, '') + '\')"><td><b>' + _hmEsc(k) + '</b></td>' + c(o.n) + c(o.started) + c(o.sub) + c(o.recheck) + c(o.done) + c(o.iss, true) + '</tr>'; }).join('') + '</tbody></table></div></div>';
+  }
+  el.innerHTML = '<div class="svd-grid">' + prog + mt + '</div>' + zt;
 }
 function svPaintKpi(){
-  var S = SV.summary, n = function(f){ return S.filter(f).length; }, sum = function(k){ return S.reduce(function(a, s){ return a + (+s[k]); }, 0); };
+  var S = svScope(), n = function(f){ return S.filter(f).length; }, sum = function(k){ return S.reduce(function(a, s){ return a + (+s[k]); }, 0); };
   var started = n(function(s){ return +s.rows > 0; }), sub = n(function(s){ return +s.rows > 0 && +s.draft === 0 && +s.returned === 0; });
   var ver = n(function(s){ return +s.rows > 0 && +s.submitted === 0 && +s.draft === 0 && +s.returned === 0; });
   var cards = [['kpi-total','สาขาทั้งหมด',S.length,'','in scope',''], ['kpi-pending','เริ่มกรอกแล้ว',started,'color:var(--amber-fg);','จากทั้งหมด ' + S.length + ' สาขา','all'],
@@ -4779,11 +4824,11 @@ function svPaintKpi(){
 function svSetTab(t){ document.getElementById('svTab').value = t; svPaintList(); }
 function svPaintList(){
   var q = (document.getElementById('svSearch').value || '').toLowerCase(), tab = document.getElementById('svTab').value;
-  var f = SV.summary.filter(function(s){
+  var f = svScope().filter(function(s){
     if(q && s.store_code.indexOf(q) < 0 && s.name.toLowerCase().indexOf(q) < 0) return false;
     return {all:true, not:+s.rows === 0 || +s.draft > 0, need:+s.need_serial > 0, iss:+s.issues > 0, sub:+s.submitted > 0}[tab];
   });
-  document.getElementById('svCount').textContent = SV.rid ? ('พบ ' + f.length + ' สาขา จาก ' + SV.summary.length) : 'ยังไม่มีรอบสำรวจ — กด "+ สร้างรอบใหม่"';
+  document.getElementById('svCount').textContent = SV.rid ? ('พบ ' + f.length + ' สาขา จาก ' + svScope().length + (SV.zone ? ' (เขต ' + SV.zone + ')' : '')) : 'ยังไม่มีรอบสำรวจ — กด "+ สร้างรอบใหม่"';
   var num = function(v, red){ return '<td style="text-align:right;' + (red && +v > 0 ? 'color:var(--red-fg);font-weight:600;' : '') + '">' + v + '</td>'; };
   document.getElementById('svRows').innerHTML = f.length ? f.map(function(s){
     return '<tr style="cursor:pointer" onclick="svOpenStore(\'' + s.store_code + '\')"><td><b>' + _hmEsc(s.store_code) + '</b></td><td>' + _hmEsc(s.name) + (+s.rows === 0 ? ' <span style="color:var(--ink-3);font-size:12px;">(ยังไม่เริ่ม)</span>' : '') + '</td>' + num(s.submitted) + num(s.verified) + num(s.returned) + num(s.need_serial) + num(s.issues, true) + '</tr>';
@@ -4822,8 +4867,14 @@ function svReasonHtml(i){
   if(d.reason === 'learned') return '<div class="sv2-note ok">จับคู่จากที่ HQ เคยยืนยันไว้แล้ว (Serial ที่พิมพ์แบบนี้คือเครื่องนี้)</div>';
   if(d.reason === 'branch_mismatch') return '<div class="sv2-note bad">Serial นี้อยู่ใน master ของ<b>สาขา ' + E(d.master_store) + '</b> ไม่ใช่สาขานี้ — ตรวจว่าสาขาพิมพ์ถูกไหม หรือเครื่องถูกย้าย (ต้องแก้ที่ master)</div>';
   if(d.reason === 'duplicate'){ var o = (d.others || []).map(function(x){ return 'สาขา ' + E(x.store_code) + ' ชุด ' + E(x.pos_no); }).join(', '); return '<div class="sv2-note bad">Serial เดียวกันถูกส่งซ้ำจาก ' + o + ' — ตรวจรูปว่าใครพิมพ์ผิด</div>'; }
-  if(d.reason !== 'not_in_register') return '';
-  var typed = svNorm(i.serial), c = d.candidates || [], h = '';
+  if(d.reason !== 'not_in_register' && d.reason !== 'written_off') return '';
+  var woH = '';
+  if(d.reason === 'written_off'){
+    var TY = {sold:'ขายออก (Sales)', other:'ตัดจำหน่าย'};
+    woH = (d.written_off || []).map(function(w){ return '<div class="sv2-note bad"><b>Serial นี้ถูกตัดจำหน่ายแล้ว (สถานะ T)</b> ในทะเบียน — ' + E(w.asset_code) + '/' + E(w.seq) + ' ' + E(w.name || '') + (w.purchase_date ? ' · ซื้อ ' + E(w.purchase_date) : '') + (w.disposed_at ? ' · จำหน่าย ' + E(w.disposed_at) : '') + (w.type ? ' · ' + E(TY[w.type] || w.type) : '') + (w.location ? ' · ที่ตั้งเดิม ' + E(w.location) : '') + '<br>เครื่องนี้ยังใช้งานอยู่ที่สาขา — ตรวจกับฝ่ายบัญชี/ทะเบียนว่าสถานะใน ERP ผิดหรือต้องออกรหัสใหม่' + (w.note ? '<br><span class="sv2-mut">' + E(w.note) + '</span>' : '') + '</div>'; }).join('');
+  }
+  var typed = svNorm(i.serial), c = d.candidates || [], h = woH;
+  if(!c.length && woH) return h;
   if(!c.length){
     h += '<div class="sv2-note warn">ไม่พบ Serial นี้ใน master และไม่มีเครื่องที่ใกล้เคียง' + (d.store_no_serial > 0 ? ' · สาขานี้มี <b>' + d.store_no_serial + '</b> รายการใน master ที่ยังไม่มี Serial (อาจเป็นเครื่องนี้ — ไปเติม Serial ที่ master)' : ' · อาจเป็นเครื่องที่ master ยังไม่ลงทะเบียน') + '</div>';
     return h;
@@ -4841,7 +4892,7 @@ function svReasonHtml(i){
 function svItemCard(i){
   var E = _hmEsc, notes = [];
   if(i.remark) notes.push('สาขา: ' + E(i.remark)); if(i.counted_by) notes.push('ผู้นับ: ' + E(i.counted_by)); if(i.hq_note) notes.push('HQ: ' + E(i.hq_note));
-  var head = '<div class="sv2-head"><b>' + E(SV_TYPES[i.asset_type] || i.asset_type) + '</b><span>' + svPill(SV_STAT[i.status] || [i.status, 'pending']) + (i.has_device ? ' ' + svPill(SV_MATCH[i.match_result] || [i.match_result, 'pending']) : '') + '</span></div>';
+  var head = '<div class="sv2-head"><b>' + E(SV_TYPES[i.asset_type] || i.asset_type) + '</b><span>' + svPill(SV_STAT[i.status] || [i.status, 'pending']) + (i.has_device ? ' ' + svPill((i.match_detail && i.match_detail.reason === 'written_off') ? ['ตัดจำหน่ายแล้ว (T)', 'missing'] : (SV_MATCH[i.match_result] || [i.match_result, 'pending'])) : '') + '</span></div>';
   if(!i.has_device) return '<div class="sv2-card">' + head + '<div class="sv2-mut" style="padding:14px 16px;">สาขาแจ้งว่าไม่มีอุปกรณ์ชนิดนี้' + (notes.length ? '<br>' + notes.join('<br>') : '') + '</div></div>';
   var rot = i.photo_url ? svRotGet(i.photo_url) : 0;
   var img = i.photo_url ? '<div class="sv2-pwrap"><img src="' + E(i.photo_url) + '" alt="รูปป้าย" data-serial="' + E(i.serial || '') + '" data-rsrc="' + E(i.photo_url) + '" data-rmode="card" style="' + (rot ? 'transform:rotate(' + rot + 'deg)' : '') + '" onclick="svZoomEl(this)" title="คลิกเพื่อขยาย"><div class="sv2-rot"><button type="button" title="หมุนซ้าย" onclick="svRotBtn(this,-90)">&#8634;</button><button type="button" title="หมุนขวา" onclick="svRotBtn(this,90)">&#8635;</button></div></div>' : '<div class="sv2-nophoto">ไม่มีรูป</div>';
@@ -5666,7 +5717,7 @@ function toggleSidebar(force){
 /* ── AUTO-UPDATE: เช็กเวอร์ชันหน้าเว็บ (กันเครื่องหน้างานค้างหน้าเก่าในแคช) ──
    ทุกครั้งที่ deploy ต้องแก้ APP_VERSION ในไฟล์ .html ทั้ง 3 ไฟล์ และ version.json ให้เป็นเลขเดียวกัน */
 (function () {
-  var APP_VERSION = '2026-12-15.3';
+  var APP_VERSION = '2026-12-15.5';
   var busy = false;
   function atLogin() { return (function(){var o=document.getElementById('loginOverlay');return !!o && getComputedStyle(o).display!=='none';})(); }
   function go(v) {

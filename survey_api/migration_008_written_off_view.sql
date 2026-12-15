@@ -1,0 +1,20 @@
+-- migration_008: view เครื่อง POS ที่ ERP ตัดจำหน่ายแล้ว (สถานะ T → assets.status='disposed') ให้ Survey บอกเหตุผล "ตัดจำหน่ายแล้ว"
+-- survey_register_v (เฉพาะ active) ไม่เปลี่ยน → การจับคู่/ขาด/ครบเหมือนเดิม; view ใหม่ใช้ตรวจเหตุผลเท่านั้น
+-- รันใน Neon ก่อน push backend (ถ้ายังไม่รัน ระบบจับคู่ได้เหมือนเดิม แต่ไม่ขึ้นเหตุผลตัดจำหน่าย)
+CREATE OR REPLACE VIEW survey_written_off_v AS
+SELECT DISTINCT ON (a.id)
+       a.id AS asset_id, a.asset_code, a.seq, a.name AS asset_name, a.serial_no,
+       survey_norm(a.serial_no) AS serial_norm, a.location_code, survey_store_of(a.location_code) AS store_code,
+       m.asset_type, a.purchase_date, a.status, a.write_off_reason, a.write_off_remark, a.written_off_at
+  FROM assets a
+  JOIN survey_register_map m ON m.is_active AND a.name ~* m.pattern
+ WHERE a.asset_code LIKE 'COM01%'
+   AND a.status <> 'active'
+   AND COALESCE(a.is_active, true) = true
+ ORDER BY a.id, m.id;
+
+GRANT SELECT ON survey_written_off_v TO survey_app;
+
+-- ตรวจผล: จำนวนเครื่อง POS ที่ตัดจำหน่ายแล้ว และเคส Y8PRDT
+SELECT COUNT(*) AS pos_written_off FROM survey_written_off_v;
+SELECT asset_code, seq, asset_name, serial_no, store_code, written_off_at FROM survey_written_off_v WHERE serial_norm = 'Y8PRDT';

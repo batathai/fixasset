@@ -197,6 +197,11 @@ def run_match(cur, sub_id: int):
             cands = serial_match.analyze(s["serial_norm"], s["store_code"], rows, learned)
             no_serial = _safe(cur, lambda: _store_no_serial_count(cur, s["store_code"]), 0)
             detail = {"reason": "not_in_register", "candidates": cands, "store_no_serial": no_serial}
+            # Serial ตรงกับเครื่องที่ ERP ตัดจำหน่ายแล้ว (สถานะ T) -> บอกเหตุผลนี้แทน "ไม่พบ" (match_result ยังเป็น not_in_register)
+            wo = _safe(cur, lambda: _written_off_rows(cur, s["serial_norm"]), [])
+            if wo:
+                detail["reason"] = "written_off"
+                detail["written_off"] = wo
     else:
         same = [r for r in regs if r["store_code"] == s["store_code"]]
         if same:
@@ -206,6 +211,25 @@ def run_match(cur, sub_id: int):
             detail = {"reason": "branch_mismatch", "master_store": regs[0]["store_code"]}
     _write_match(cur, sub_id, result, asset_id, detail)
     return result
+
+
+def _written_off_rows(cur, serial_norm):
+    """เครื่องที่ตัดจำหน่ายแล้ว (assets.status<>'active') ที่ Serial ตรงกัน — อ่านจาก view survey_written_off_v (migration_008)"""
+    cur.execute(
+        "SELECT asset_id, asset_code, seq, asset_name, store_code, location_code, purchase_date, written_off_at, "
+        "write_off_reason, write_off_remark FROM survey_written_off_v WHERE serial_norm=%s ORDER BY written_off_at DESC NULLS LAST LIMIT 3",
+        (serial_norm,),
+    )
+    out = []
+    for r in cur.fetchall():
+        note = re.sub(r"\s*\[wo:[^\]]*\]", "", r["write_off_remark"] or "").strip()
+        out.append({
+            "asset_id": r["asset_id"], "asset_code": r["asset_code"], "seq": r["seq"], "name": r["asset_name"],
+            "location": r["location_code"], "purchase_date": r["purchase_date"].isoformat() if r["purchase_date"] else None,
+            "disposed_at": r["written_off_at"].date().isoformat() if r["written_off_at"] else None,
+            "type": r["write_off_reason"], "note": note,
+        })
+    return out
 
 
 def _learned_ids(cur, serial_norm):
@@ -617,7 +641,14 @@ def hq_summary(round_id: int, u=Depends(hq_user)):
             "COUNT(x.id) FILTER (WHERE x.status='verified') AS verified, "
             "COUNT(x.id) FILTER (WHERE x.status='returned') AS returned, "
             "COUNT(x.id) FILTER (WHERE x.has_device AND x.serial_confirmed IS NULL AND x.photo_url IS NOT NULL) AS need_serial, "
-            "COUNT(x.id) FILTER (WHERE x.match_result IN ('branch_mismatch','not_in_register','duplicate')) AS issues "
+            "COUNT(x.id) FILTER (WHERE x.match_result IN ('branch_mismatch','not_in_register','duplicate')) AS issues, "
+            "COUNT(x.id) FILTER (WHERE x.has_device AND x.match_result='match') AS m_match, "
+            "COUNT(x.id) FILTER (WHERE x.has_device AND x.match_result='not_in_register' AND COALESCE(to_jsonb(x)->'match_detail'->>'reason','') <> 'written_off') AS m_notreg, "
+            "COUNT(x.id) FILTER (WHERE x.has_device AND x.match_result='not_in_register' AND COALESCE(to_jsonb(x)->'match_detail'->>'reason','') = 'written_off') AS m_wo, "
+            "COUNT(x.id) FILTER (WHERE x.has_device AND x.match_result='branch_mismatch') AS m_branch, "
+            "COUNT(x.id) FILTER (WHERE x.has_device AND x.match_result='duplicate') AS m_dup, "
+            "COUNT(x.id) FILTER (WHERE x.has_device AND x.match_result='pending' AND x.status<>'draft') AS m_pending, "
+            "COUNT(x.id) FILTER (WHERE x.has_device=false AND x.status<>'draft') AS no_device "
             "FROM survey_stores s LEFT JOIN survey_submissions x ON x.store_code=s.store_code AND x.round_id=%s "
             "WHERE s.in_scope GROUP BY s.store_code, s.name, s.zone_code ORDER BY s.store_code",
             (round_id,),
