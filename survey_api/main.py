@@ -595,6 +595,38 @@ def hq_create_round(body: RoundIn, u=Depends(hq_editor)):
     return {"id": rid}
 
 
+@app.post("/hq/rounds/{round_id}/stores/{store_code}/review")
+def hq_store_review(round_id: int, store_code: str, u=Depends(hq_editor)):
+    """HQ ยืนยันว่าตรวจสาขานี้เสร็จแล้ว (แม้ยังมีรายการผิดปกติที่แก้ไม่ได้ เช่น ตัดจำหน่าย T/หาไม่เจอ)"""
+    with db() as cur:
+        cur.execute("SELECT 1 FROM survey_rounds WHERE id=%s", (round_id,))
+        if not cur.fetchone():
+            raise HTTPException(404, "ไม่พบรอบ")
+        cur.execute(
+            "SELECT COUNT(*) AS n, COUNT(*) FILTER (WHERE status='draft') AS draft, "
+            "COUNT(*) FILTER (WHERE match_result IN ('branch_mismatch','not_in_register','duplicate')) AS issues "
+            "FROM survey_submissions WHERE round_id=%s AND store_code=%s", (round_id, store_code))
+        c = cur.fetchone()
+        if not c["n"]:
+            raise HTTPException(400, "สาขานี้ยังไม่ส่งรายการ")
+        if c["draft"]:
+            raise HTTPException(400, "สาขานี้ยังมีรายการที่ไม่ได้ส่ง (กำลังกรอก)")
+        cur.execute(
+            "INSERT INTO survey_store_reviews(round_id, store_code, reviewed_by, reviewed_at, issues) VALUES (%s,%s,%s,now(),%s) "
+            "ON CONFLICT (round_id, store_code) DO UPDATE SET reviewed_by=EXCLUDED.reviewed_by, reviewed_at=now(), issues=EXCLUDED.issues",
+            (round_id, store_code, u["email"], c["issues"]))
+        audit(cur, u["email"], "review_store", store_code, {"round": round_id, "issues": c["issues"]})
+    return {"ok": True, "issues": c["issues"]}
+
+
+@app.delete("/hq/rounds/{round_id}/stores/{store_code}/review")
+def hq_store_unreview(round_id: int, store_code: str, u=Depends(hq_editor)):
+    with db() as cur:
+        cur.execute("DELETE FROM survey_store_reviews WHERE round_id=%s AND store_code=%s", (round_id, store_code))
+        audit(cur, u["email"], "unreview_store", store_code, {"round": round_id})
+    return {"ok": True}
+
+
 # ต้องประกาศก่อน /hq/rounds/{round_id}/{action} ไม่งั้น {action} จะดัก 'rematch' แล้วตอบ 404
 @app.post("/hq/rounds/{round_id}/rematch")
 def hq_rematch(round_id: int, u=Depends(hq_editor)):
@@ -656,9 +688,7 @@ def hq_delete_round(round_id: int, u=Depends(hq_editor)):
 
 @app.get("/hq/summary")
 def hq_summary(round_id: int, u=Depends(hq_user)):
-    with db() as cur:
-        cur.execute(
-            "SELECT s.store_code, s.name, s.zone_code, "
+    base_cols = (
             "COUNT(x.id) AS rows, "
             "COUNT(x.id) FILTER (WHERE x.status='draft') AS draft, "
             "COUNT(x.id) FILTER (WHERE x.status='submitted') AS submitted, "
@@ -673,7 +703,24 @@ def hq_summary(round_id: int, u=Depends(hq_user)):
             "COUNT(x.id) FILTER (WHERE x.has_device AND x.match_result='duplicate') AS m_dup, "
             "COUNT(x.id) FILTER (WHERE x.has_device AND x.match_result='pending' AND x.status<>'draft') AS m_pending, "
             "COUNT(x.id) FILTER (WHERE x.has_device=false AND x.status<>'draft') AS no_device, "
-            "COUNT(x.id) FILTER (WHERE x.has_device AND x.status='submitted' AND x.match_result<>'match') AS open_items "
+            "COUNT(x.id) FILTER (WHERE x.has_device AND x.status='submitted' AND x.match_result<>'match') AS open_items ")
+    with db() as cur:
+        def with_review():
+            cur.execute(
+                "SELECT s.store_code, s.name, s.zone_code, " + base_cols + ", "
+                "rv.reviewed_by, rv.reviewed_at, rv.note AS review_note, "
+                "(rv.reviewed_at IS NOT NULL AND COUNT(x.id) FILTER (WHERE x.status='draft') = 0 "
+                " AND COALESCE(MAX(x.submitted_at) <= rv.reviewed_at, true)) AS reviewed_ok "
+                "FROM survey_stores s LEFT JOIN survey_submissions x ON x.store_code=s.store_code AND x.round_id=%s "
+                "LEFT JOIN survey_store_reviews rv ON rv.round_id=%s AND rv.store_code=s.store_code "
+                "WHERE s.in_scope GROUP BY s.store_code, s.name, s.zone_code, rv.reviewed_by, rv.reviewed_at, rv.note ORDER BY s.store_code",
+                (round_id, round_id))
+            return cur.fetchall()
+        rows = _safe(cur, with_review, None)
+        if rows is not None:
+            return rows
+        cur.execute(
+            "SELECT s.store_code, s.name, s.zone_code, " + base_cols +
             "FROM survey_stores s LEFT JOIN survey_submissions x ON x.store_code=s.store_code AND x.round_id=%s "
             "WHERE s.in_scope GROUP BY s.store_code, s.name, s.zone_code ORDER BY s.store_code",
             (round_id,),
