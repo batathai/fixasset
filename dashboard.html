@@ -224,6 +224,7 @@
   .svz-wrap{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-md);padding:12px 14px;margin:12px 0;}
   .svz-title{margin:0 0 8px;font-size:13px;font-weight:700;color:var(--ink-1);}
   .svz-title span{font-weight:400;color:var(--ink-3);font-size:12px;}
+  .svok{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;margin-right:7px;border-radius:50%;background:#17753A;color:#fff;font-size:12px;font-weight:700;line-height:1;vertical-align:middle;}
   .svr-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;}
   .svr{text-align:left;font:inherit;cursor:pointer;background:#fff;border:1.5px solid var(--line);border-left:4px solid var(--c);border-radius:10px;padding:8px 10px;display:flex;flex-direction:column;gap:4px;transition:border-color .12s,background .12s;}
   .svr:hover{border-color:var(--c);} .svr.on{border-color:var(--c);background:#F8FAFC;box-shadow:0 0 0 2px var(--c) inset;}
@@ -1370,7 +1371,7 @@
               <input type="text" id="svSearch" placeholder="ค้นหารหัส / ชื่อสาขา" oninput="svPaintList()">
             </div>
             <select class="as-select" id="svTab" onchange="svPaintList()">
-              <option value="all">ทุกสถานะ</option><option value="not">ยังไม่ส่ง</option><option value="need">รอ Serial</option><option value="iss">ผิดปกติ</option><option value="sub">รอตรวจ</option>
+              <option value="all">ทุกสถานะ</option><option value="not">ยังไม่ส่ง</option><option value="need">รอ Serial</option><option value="iss">ผิดปกติ</option><option value="sub">รอตรวจ</option><option value="done">✓ ตรวจเรียบร้อยแล้ว</option><option value="undone">ยังตรวจไม่เรียบร้อย</option>
             </select>
             <button class="as-refresh" type="button" onclick="svLoadList()">Refresh</button>
             <button class="import-btn" type="button" onclick="svExport()">⬇ Export Excel</button>
@@ -4837,7 +4838,7 @@ function svPaintKpi(){
   var started = n(function(s){ return +s.rows > 0; }), sub = n(function(s){ return +s.rows > 0 && +s.draft === 0 && +s.returned === 0; });
   var ver = n(function(s){ return +s.rows > 0 && +s.submitted === 0 && +s.draft === 0 && +s.returned === 0; });
   var cards = [['kpi-total','สาขาทั้งหมด',S.length,'','in scope',''], ['kpi-pending','เริ่มกรอกแล้ว',started,'color:var(--amber-fg);','จากทั้งหมด ' + S.length + ' สาขา','all'],
-    ['kpi-verified','ส่งครบแล้ว',sub,'color:var(--green-fg);','รอ HQ ตรวจ','sub'], ['kpi-verified','ตรวจครบแล้ว',ver,'color:var(--green-fg);','HQ ยืนยันแล้ว',''],
+    ['kpi-verified','ส่งครบแล้ว',sub,'color:var(--green-fg);','รอ HQ ตรวจ','sub'], ['kpi-verified','ตรวจครบแล้ว',ver,'color:var(--green-fg);','HQ ยืนยันแล้ว','done'],
     ['kpi-pending','รอพิมพ์ Serial',sum('need_serial'),'color:var(--amber-fg);','จากรูปที่สาขาส่ง','need'], ['kpi-missing','รายการผิดปกติ',sum('issues'),'color:var(--red-fg);','ซ้ำ/ผิดสาขา/ไม่พบ','iss']];
   document.getElementById('svKpi').innerHTML = cards.map(function(c){ return '<div class="as-kpi-card ' + c[0] + '"' + (c[5] ? ' onclick="svSetTab(\'' + c[5] + '\')"' : ' style="cursor:default"') + '><p class="as-kpi-label">' + c[1] + '</p><p class="as-kpi-value" style="' + c[3] + '">' + c[2] + '</p><p class="as-kpi-sub">' + c[4] + '</p></div>'; }).join('');
 }
@@ -4847,12 +4848,12 @@ function svPaintList(){
   var f = svScope().filter(function(s){
     if(q && s.store_code.indexOf(q) < 0 && s.name.toLowerCase().indexOf(q) < 0) return false;
     if(SV.res && !(+s[SV.res] > 0)) return false;
-    return {all:true, not:+s.rows === 0 || +s.draft > 0, need:+s.need_serial > 0, iss:+s.issues > 0, sub:+s.submitted > 0}[tab];
+    return {all:true, not:+s.rows === 0 || +s.draft > 0, need:+s.need_serial > 0, iss:+s.issues > 0, sub:+s.submitted > 0, done:svStoreState(s) === 'done', undone:svStoreState(s) !== 'done'}[tab];
   });
   document.getElementById('svCount').textContent = SV.rid ? ('พบ ' + f.length + ' สาขา จาก ' + svScope().length + (SV.zone ? ' (เขต ' + SV.zone + ')' : '') + (SV.res ? ' · กรองตามผลจับคู่' : '')) : 'ยังไม่มีรอบสำรวจ — กด "+ สร้างรอบใหม่"';
   var num = function(v, red){ return '<td style="text-align:right;' + (red && +v > 0 ? 'color:var(--red-fg);font-weight:600;' : '') + '">' + v + '</td>'; };
   document.getElementById('svRows').innerHTML = f.length ? f.map(function(s){
-    return '<tr style="cursor:pointer" onclick="svOpenStore(\'' + s.store_code + '\')"><td><b>' + _hmEsc(s.store_code) + '</b></td><td>' + _hmEsc(s.name) + (+s.rows === 0 ? ' <span style="color:var(--ink-3);font-size:12px;">(ยังไม่เริ่ม)</span>' : '') + '</td>' + num(s.submitted) + num(s.verified) + num(s.returned) + num(s.need_serial) + num(s.issues, true) + '</tr>';
+    return '<tr style="cursor:pointer" onclick="svOpenStore(\'' + s.store_code + '\')"><td><b>' + _hmEsc(s.store_code) + '</b></td><td>' + (svStoreState(s) === 'done' ? '<span class="svok" title="ตรวจสอบเรียบร้อยแล้ว">✓</span>' : '') + _hmEsc(s.name) + (+s.rows === 0 ? ' <span style="color:var(--ink-3);font-size:12px;">(ยังไม่เริ่ม)</span>' : '') + '</td>' + num(s.submitted) + num(s.verified) + num(s.returned) + num(s.need_serial) + num(s.issues, true) + '</tr>';
   }).join('') : '<tr><td colspan="7"><div class="as-empty"><div class="as-empty-title">ไม่พบรายการ</div></div></td></tr>';
 }
 async function svExport(){
@@ -5738,7 +5739,7 @@ function toggleSidebar(force){
 /* ── AUTO-UPDATE: เช็กเวอร์ชันหน้าเว็บ (กันเครื่องหน้างานค้างหน้าเก่าในแคช) ──
    ทุกครั้งที่ deploy ต้องแก้ APP_VERSION ในไฟล์ .html ทั้ง 3 ไฟล์ และ version.json ให้เป็นเลขเดียวกัน */
 (function () {
-  var APP_VERSION = '2026-12-15.8';
+  var APP_VERSION = '2026-12-15.9';
   var busy = false;
   function atLogin() { return (function(){var o=document.getElementById('loginOverlay');return !!o && getComputedStyle(o).display!=='none';})(); }
   function go(v) {
