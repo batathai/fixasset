@@ -347,6 +347,7 @@ Environment variables ที่ backend ต้องการ:
 - **2026-12-10 (บ่าย)** — ปุ่มปิดงานบนเครื่องสแกนเป็นสีเทา "ปิดการตรวจนับแล้ว" (`applyClosedUI()`), Dashboard ข้าม session ว่างที่ถูกสร้างตอน login หลังปิดงาน (ไม่ให้บังสถานะ done), Export Excel สาขา Store เป็นรายงาน Bata 2 ชีต (ข้อ 6.54, ไฟล์ใหม่ `branch_audit_export.py` — **backend เปลี่ยน ต้องรอ Railway deploy**); `APP_VERSION` → `2026-12-10.10` · ล็อกเครื่องสแกนเมื่อปิดงานแล้ว + ปุ่ม HQ "เปิดรอบตรวจใหม่" (ข้อ 6.55, `APP_VERSION` .12)
 - **2026-12-11** — หน้า Employee: เพิ่มปุ่ม Export (Excel ฟอร์ม Bata 2 ชีต, ทั้งหมดหรือตามตัวกรอง; CSV ถูกเอาออกใน .3) (ข้อ 6.56) — `dashboard.html` ฝั่ง client เท่านั้น ไม่แตะ backend/DB; `APP_VERSION` → `2026-12-11.1`; commit `da4ef7e` (staging → main)
 - **2026-12-12** — เพิ่มระบบ Store Asset Survey (โฟลเดอร์ `survey/` หน้าเว็บ + `survey_api/` backend แยก; ดูข้อ 6.61) — ยังไม่แตะ `main.py`/`dashboard.html` ของ Fix Asset
+- **2026-12-15 (บ่าย)** — Store Survey (`dashboard.html`): ตัวกรองเขตเปลี่ยนจาก dropdown + ตารางสรุปเขต เป็นกริดปุ่มเขต `#svZones` (รหัสเขต, "เริ่ม X/N", แถบความคืบหน้า, ป้ายแดงจำนวนรายการผิดปกติ, ปุ่ม "ทุกเขต", กดซ้ำ = ยกเลิก; `svPickZone`/`svPaintZones`); KPI/แผง/ตารางสาขากรองตามเขต; `APP_VERSION` → `2026-12-15.7` — ฝั่ง client เท่านั้น
 
 ---
 
