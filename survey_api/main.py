@@ -648,7 +648,8 @@ def hq_summary(round_id: int, u=Depends(hq_user)):
             "COUNT(x.id) FILTER (WHERE x.has_device AND x.match_result='branch_mismatch') AS m_branch, "
             "COUNT(x.id) FILTER (WHERE x.has_device AND x.match_result='duplicate') AS m_dup, "
             "COUNT(x.id) FILTER (WHERE x.has_device AND x.match_result='pending' AND x.status<>'draft') AS m_pending, "
-            "COUNT(x.id) FILTER (WHERE x.has_device=false AND x.status<>'draft') AS no_device "
+            "COUNT(x.id) FILTER (WHERE x.has_device=false AND x.status<>'draft') AS no_device, "
+            "COUNT(x.id) FILTER (WHERE x.has_device AND x.status='submitted' AND x.match_result<>'match') AS open_items "
             "FROM survey_stores s LEFT JOIN survey_submissions x ON x.store_code=s.store_code AND x.round_id=%s "
             "WHERE s.in_scope GROUP BY s.store_code, s.name, s.zone_code ORDER BY s.store_code",
             (round_id,),
@@ -672,6 +673,37 @@ def hq_store(store_code: str, round_id: int, u=Depends(hq_user)):
             (round_id, store_code, ASSET_TYPES),
         )
         return {"store": st, "items": cur.fetchall()}
+
+
+_ITEM_FILTERS = {
+    "match": "x.has_device AND x.match_result='match'",
+    "notreg": "x.has_device AND x.match_result='not_in_register' AND COALESCE(to_jsonb(x)->'match_detail'->>'reason','') <> 'written_off'",
+    "wo": "x.has_device AND x.match_result='not_in_register' AND COALESCE(to_jsonb(x)->'match_detail'->>'reason','') = 'written_off'",
+    "branch": "x.has_device AND x.match_result='branch_mismatch'",
+    "dup": "x.has_device AND x.match_result='duplicate'",
+    "pending": "x.has_device AND x.match_result='pending' AND x.status<>'draft'",
+    "nodev": "x.has_device=false AND x.status<>'draft'",
+}
+
+
+@app.get("/hq/items")
+def hq_items(round_id: int, result: str, u=Depends(hq_user)):
+    """รายการอุปกรณ์ทุกสาขาที่ผลจับคู่ตรงกับ result (ใช้กับกริดสรุปผลจับคู่ใน Dashboard)"""
+    cond = _ITEM_FILTERS.get(result)
+    if not cond:
+        raise HTTPException(400, "result ไม่ถูกต้อง")
+    with db() as cur:
+        cur.execute(
+            "SELECT x.id, x.store_code, s.name AS store_name, s.zone_code, x.pos_no, x.asset_type, x.has_device, x.serial_confirmed AS serial, "
+            "x.serial_source, x.photo_url, x.remark, x.match_result, x.matched_asset_id, r.asset_code, x.status, x.counted_by, x.submitted_at, "
+            "x.verified_by, x.verified_at, x.hq_note, to_jsonb(x) -> 'match_detail' AS match_detail "
+            "FROM survey_submissions x JOIN survey_stores s ON s.store_code = x.store_code AND s.in_scope "
+            "LEFT JOIN survey_register_v r ON r.asset_id = x.matched_asset_id "
+            "WHERE x.round_id=%s AND (" + cond + ") "
+            "ORDER BY x.store_code, x.pos_no, array_position(%s::text[], x.asset_type) LIMIT 1500",
+            (round_id, ASSET_TYPES),
+        )
+        return cur.fetchall()
 
 
 @app.get("/hq/issues")
