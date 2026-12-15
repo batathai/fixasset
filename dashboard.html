@@ -1377,7 +1377,7 @@
               <input type="text" id="svSearch" placeholder="ค้นหารหัส / ชื่อสาขา" oninput="svPaintList()">
             </div>
             <select class="as-select" id="svTab" onchange="svPaintList()">
-              <option value="all">ทุกสถานะ</option><option value="not">ยังไม่ส่ง</option><option value="need">รอ Serial</option><option value="iss">ผิดปกติ</option><option value="sub">รอตรวจ</option><option value="done">✓ ตรวจเรียบร้อยแล้ว</option><option value="undone">ยังตรวจไม่เรียบร้อย</option>
+              <option value="all">ทุกสถานะ</option><option value="started">เริ่มกรอกแล้ว</option><option value="sent">ส่งครบแล้ว</option><option value="not">ยังไม่ส่ง</option><option value="need">รอ Serial</option><option value="iss">ผิดปกติ</option><option value="sub">รอตรวจ</option><option value="done">✓ ตรวจเรียบร้อยแล้ว</option><option value="undone">ยังตรวจไม่เรียบร้อย</option>
             </select>
             <button class="as-refresh" type="button" onclick="svLoadList()">Refresh</button>
             <button class="import-btn" type="button" onclick="svExport()">⬇ Export Excel</button>
@@ -4865,8 +4865,8 @@ function svPaintKpi(){
   var S = svScope(), n = function(f){ return S.filter(f).length; }, sum = function(k){ return S.reduce(function(a, s){ return a + (+s[k]); }, 0); };
   var started = n(function(s){ return +s.rows > 0; }), sub = n(function(s){ return +s.rows > 0 && +s.draft === 0 && +s.returned === 0; });
   var ver = n(function(s){ return svStoreState(s) === 'done'; });
-  var cards = [['kpi-total','สาขาทั้งหมด',S.length,'','in scope',''], ['kpi-pending','เริ่มกรอกแล้ว',started,'color:var(--amber-fg);','จากทั้งหมด ' + S.length + ' สาขา','all'],
-    ['kpi-verified','ส่งครบแล้ว',sub,'color:var(--green-fg);','รอ HQ ตรวจ','sub'], ['kpi-verified','ตรวจครบแล้ว',ver,'color:var(--green-fg);','ไม่มีรายการค้าง','done'],
+  var cards = [['kpi-total','สาขาทั้งหมด',S.length,'','in scope',''], ['kpi-pending','เริ่มกรอกแล้ว',started,'color:var(--amber-fg);','จากทั้งหมด ' + S.length + ' สาขา','started'],
+    ['kpi-verified','ส่งครบแล้ว',sub,'color:var(--green-fg);','ส่งครบทุกรายการแล้ว','sent'], ['kpi-verified','ตรวจครบแล้ว',ver,'color:var(--green-fg);','ไม่มีรายการค้าง','done'],
     ['kpi-pending','รอพิมพ์ Serial',sum('need_serial'),'color:var(--amber-fg);','จากรูปที่สาขาส่ง','need'], ['kpi-missing','รายการผิดปกติ',sum('issues'),'color:var(--red-fg);','ซ้ำ/ผิดสาขา/ไม่พบ','iss']];
   document.getElementById('svKpi').innerHTML = cards.map(function(c){ return '<div class="as-kpi-card ' + c[0] + '"' + (c[5] ? ' onclick="svSetTab(\'' + c[5] + '\')"' : ' style="cursor:default"') + '><p class="as-kpi-label">' + c[1] + '</p><p class="as-kpi-value" style="' + c[3] + '">' + c[2] + '</p><p class="as-kpi-sub">' + c[4] + '</p></div>'; }).join('');
 }
@@ -4876,7 +4876,7 @@ function svPaintList(){
   var f = svScope().filter(function(s){
     if(q && s.store_code.indexOf(q) < 0 && s.name.toLowerCase().indexOf(q) < 0) return false;
     if(SV.res && !(+s[SV.res] > 0)) return false;
-    return {all:true, not:+s.rows === 0 || +s.draft > 0, need:+s.need_serial > 0, iss:+s.issues > 0, sub:svStoreState(s) === 'sub', done:svStoreState(s) === 'done', undone:svStoreState(s) !== 'done'}[tab];
+    return {all:true, started:+s.rows > 0, sent:+s.rows > 0 && +s.draft === 0 && +s.returned === 0, not:+s.rows === 0 || +s.draft > 0, need:+s.need_serial > 0, iss:+s.issues > 0, sub:svStoreState(s) === 'sub', done:svStoreState(s) === 'done', undone:svStoreState(s) !== 'done'}[tab];
   });
   document.getElementById('svCount').textContent = SV.rid ? ('พบ ' + f.length + ' สาขา จาก ' + svScope().length + (SV.zone ? ' (เขต ' + SV.zone + ')' : '') + (SV.res ? ' · กรองตามผลจับคู่' : '')) : 'ยังไม่มีรอบสำรวจ — กด "+ สร้างรอบใหม่"';
   var num = function(v, red){ return '<td style="text-align:right;' + (red && +v > 0 ? 'color:var(--red-fg);font-weight:600;' : '') + '">' + v + '</td>'; };
@@ -5776,7 +5776,7 @@ function toggleSidebar(force){
 /* ── AUTO-UPDATE: เช็กเวอร์ชันหน้าเว็บ (กันเครื่องหน้างานค้างหน้าเก่าในแคช) ──
    ทุกครั้งที่ deploy ต้องแก้ APP_VERSION ในไฟล์ .html ทั้ง 3 ไฟล์ และ version.json ให้เป็นเลขเดียวกัน */
 (function () {
-  var APP_VERSION = '2026-12-15.13';
+  var APP_VERSION = '2026-12-15.14';
   var busy = false;
   function atLogin() { return (function(){var o=document.getElementById('loginOverlay');return !!o && getComputedStyle(o).display!=='none';})(); }
   function go(v) {
