@@ -4769,10 +4769,16 @@ async function svLoadRounds(){
   var acts = '';
   if(rnd){
     if(rnd.status === 'draft') acts += '<button class="add-btn" type="button" onclick="svRoundAct(\'open\')">เปิดรอบ</button>';
+    if(rnd.status !== 'draft') acts += '<button class="btn-outline" type="button" onclick="svRematch()" title="จับคู่ Serial กับทะเบียนใหม่ทั้งรอบ (ไม่แตะสถานะที่ HQ ยืนยัน)">↻ จับคู่ใหม่ทั้งรอบ</button>';
     if(rnd.status === 'open') acts += '<button class="btn-outline-red" type="button" onclick="svRoundAct(\'close\')">ปิดรอบ</button>';
     if(rnd.status !== 'open') acts += '<button class="btn-outline-red" type="button" onclick="svDeleteRound()">ลบรอบ</button>';
   }
   document.getElementById('svRoundActs').innerHTML = acts;
+}
+async function svRematch(){
+  if(!confirm('จับคู่ Serial กับทะเบียนใหม่ทั้งรอบ? (แก้เฉพาะผลจับคู่ ไม่แตะสถานะที่ HQ ยืนยัน/ส่งกลับ)')) return;
+  try{ var r = await svApi('/hq/rounds/' + SV.rid + '/rematch', {method:'POST'}); var n = Object.keys(r.changed || {}).reduce(function(a, k){ return a + r.changed[k]; }, 0);
+    showToast('จับคู่ใหม่ ' + r.rows + ' รายการ · เปลี่ยนผล ' + n + ' รายการ'); SV.items = null; await svLoadList(); await svLoadItems(); }catch(e){ showToast(e.message); }
 }
 function svPickRound(v){ SV.rid = +v; svLoadRounds().then(svLoadList).catch(function(e){ showToast(e.message); }); }
 function svToggleNew(){ var d = document.getElementById('svNewRound'); d.style.display = d.style.display === 'none' ? 'flex' : 'none'; }
@@ -4905,8 +4911,9 @@ function svMarkSerial(ser, idx){
 }
 function svReasonHtml(i){
   var d = i.match_detail, E = _hmEsc;
-  if(i.match_result === 'match' && !(d && d.reason === 'learned')) return '';
+  if(i.match_result === 'match' && !(d && (d.reason === 'learned' || d.reason === 'in_stock'))) return '';
   if(!d) return '';
+  if(d.reason === 'in_stock') return '<div class="sv2-note warn">อยู่ในคลัง <b>' + E(d.master_store) + '</b> · ต้องโอนย้ายในระบบมาที่สาขานี้</div>';
   if(d.reason === 'learned') return '<div class="sv2-note ok">✓ HQ เคยยืนยันแล้ว</div>';
   if(d.reason === 'branch_mismatch') return '<div class="sv2-note bad" title="ตรวจว่าสาขาพิมพ์ถูกไหม หรือเครื่องถูกย้าย (ต้องแก้ที่ master)">Serial นี้อยู่ในสาขา <b>' + E(d.master_store) + '</b>' + (i.asset_code ? ' · <span class="mono">' + E(i.asset_code) + '</span>' : '') + '</div>';
   if(d.reason === 'duplicate'){ var o = (d.others || []).map(function(x){ return E(x.store_code) + ' ชุด ' + E(x.pos_no); }).join(', '); return '<div class="sv2-note bad">Serial ซ้ำกับสาขา ' + o + '</div>'; }
@@ -5768,7 +5775,7 @@ function toggleSidebar(force){
 /* ── AUTO-UPDATE: เช็กเวอร์ชันหน้าเว็บ (กันเครื่องหน้างานค้างหน้าเก่าในแคช) ──
    ทุกครั้งที่ deploy ต้องแก้ APP_VERSION ในไฟล์ .html ทั้ง 3 ไฟล์ และ version.json ให้เป็นเลขเดียวกัน */
 (function () {
-  var APP_VERSION = '2026-12-15.11';
+  var APP_VERSION = '2026-12-15.12';
   var busy = false;
   function atLogin() { return (function(){var o=document.getElementById('loginOverlay');return !!o && getComputedStyle(o).display!=='none';})(); }
   function go(v) {

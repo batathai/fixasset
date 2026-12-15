@@ -207,8 +207,14 @@ def run_match(cur, sub_id: int):
         if same:
             result, asset_id = "match", same[0]["asset_id"]
         else:
-            result, asset_id = "branch_mismatch", regs[0]["asset_id"]
-            detail = {"reason": "branch_mismatch", "master_store": regs[0]["store_code"]}
+            ms = regs[0]["store_code"] or ""
+            if ms.startswith("9"):
+                # อยู่ในคลัง/ออฟฟิศ (9xxxx) = เครื่องมีอยู่จริงในทะเบียน แค่ต้องโอนย้ายในระบบมาที่สาขา -> นับเป็นตรงทะเบียน
+                result, asset_id = "match", regs[0]["asset_id"]
+                detail = {"reason": "in_stock", "master_store": ms}
+            else:
+                result, asset_id = "branch_mismatch", regs[0]["asset_id"]
+                detail = {"reason": "branch_mismatch", "master_store": ms}
     _write_match(cur, sub_id, result, asset_id, detail)
     return result
 
@@ -673,6 +679,23 @@ def hq_store(store_code: str, round_id: int, u=Depends(hq_user)):
             (round_id, store_code, ASSET_TYPES),
         )
         return {"store": st, "items": cur.fetchall()}
+
+
+@app.post("/hq/rounds/{round_id}/rematch")
+def hq_rematch(round_id: int, u=Depends(hq_editor)):
+    """จับคู่ Serial ใหม่ทั้งรอบ (หลังปรับกฎ/เพิ่มข้อมูลทะเบียน) — ไม่แตะ status/การยืนยันของ HQ แก้เฉพาะผลจับคู่"""
+    changed = {}
+    with db() as cur:
+        cur.execute("SELECT id, match_result FROM survey_submissions WHERE round_id=%s AND has_device AND COALESCE(serial_norm,'') <> '' ORDER BY id", (round_id,))
+        rows = cur.fetchall()
+        _reg_cache["t"] = 0
+        for r in rows:
+            new = run_match(cur, r["id"])
+            if new != r["match_result"]:
+                k = f'{r["match_result"]}->{new}'
+                changed[k] = changed.get(k, 0) + 1
+        audit(cur, u["email"], "rematch_round", None, {"round": round_id, "rows": len(rows), "changed": changed})
+    return {"ok": True, "rows": len(rows), "changed": changed}
 
 
 _ITEM_FILTERS = {
