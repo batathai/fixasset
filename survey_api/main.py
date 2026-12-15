@@ -595,6 +595,24 @@ def hq_create_round(body: RoundIn, u=Depends(hq_editor)):
     return {"id": rid}
 
 
+# ต้องประกาศก่อน /hq/rounds/{round_id}/{action} ไม่งั้น {action} จะดัก 'rematch' แล้วตอบ 404
+@app.post("/hq/rounds/{round_id}/rematch")
+def hq_rematch(round_id: int, u=Depends(hq_editor)):
+    """จับคู่ Serial ใหม่ทั้งรอบ (หลังปรับกฎ/เพิ่มข้อมูลทะเบียน) — ไม่แตะ status/การยืนยันของ HQ แก้เฉพาะผลจับคู่"""
+    changed = {}
+    with db() as cur:
+        cur.execute("SELECT id, match_result FROM survey_submissions WHERE round_id=%s AND has_device AND COALESCE(serial_norm,'') <> '' ORDER BY id", (round_id,))
+        rows = cur.fetchall()
+        _reg_cache["t"] = 0
+        for r in rows:
+            new = run_match(cur, r["id"])
+            if new != r["match_result"]:
+                k = f'{r["match_result"]}->{new}'
+                changed[k] = changed.get(k, 0) + 1
+        audit(cur, u["email"], "rematch_round", None, {"round": round_id, "rows": len(rows), "changed": changed})
+    return {"ok": True, "rows": len(rows), "changed": changed}
+
+
 @app.post("/hq/rounds/{round_id}/{action}")
 def hq_round_action(round_id: int, action: str, u=Depends(hq_editor)):
     if action not in ("open", "close"):
@@ -679,23 +697,6 @@ def hq_store(store_code: str, round_id: int, u=Depends(hq_user)):
             (round_id, store_code, ASSET_TYPES),
         )
         return {"store": st, "items": cur.fetchall()}
-
-
-@app.post("/hq/rounds/{round_id}/rematch")
-def hq_rematch(round_id: int, u=Depends(hq_editor)):
-    """จับคู่ Serial ใหม่ทั้งรอบ (หลังปรับกฎ/เพิ่มข้อมูลทะเบียน) — ไม่แตะ status/การยืนยันของ HQ แก้เฉพาะผลจับคู่"""
-    changed = {}
-    with db() as cur:
-        cur.execute("SELECT id, match_result FROM survey_submissions WHERE round_id=%s AND has_device AND COALESCE(serial_norm,'') <> '' ORDER BY id", (round_id,))
-        rows = cur.fetchall()
-        _reg_cache["t"] = 0
-        for r in rows:
-            new = run_match(cur, r["id"])
-            if new != r["match_result"]:
-                k = f'{r["match_result"]}->{new}'
-                changed[k] = changed.get(k, 0) + 1
-        audit(cur, u["email"], "rematch_round", None, {"round": round_id, "rows": len(rows), "changed": changed})
-    return {"ok": True, "rows": len(rows), "changed": changed}
 
 
 _ITEM_FILTERS = {
