@@ -216,10 +216,12 @@
   @media print{.as-sort-ic{display:none;}}
   .as-pagination{display:flex;justify-content:flex-end;gap:8px;padding:12px 18px;border-top:1px solid var(--line);}
   /* ---- Store Survey: การ์ดดูรูปและเทียบ Serial ---- */
-  .sv2-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(540px,1fr));gap:16px;}
+  .sv2-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:12px;}
   .sv2-card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-md);box-shadow:var(--sh-xs);overflow:hidden;display:flex;flex-direction:column;}
-  .sv2-head{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:12px 16px;border-bottom:1px solid var(--line);background:var(--surface-1);}
-  .sv2-body{display:flex;gap:16px;padding:16px;flex-wrap:wrap;flex:1;}
+  .sv2-head{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:9px 12px;border-bottom:1px solid var(--line);background:var(--surface-1);}
+  .sv2-body{display:flex;flex-direction:column;gap:8px;padding:10px 12px 12px;flex:1;}
+  .sv2-t{display:flex;flex-direction:column;line-height:1.25;} .sv2-t b{font-size:14px;} .sv2-st{font-size:11.5px;color:var(--ink-3);font-weight:500;}
+  .sv2-act{display:flex;gap:6px;margin-top:auto;padding-top:4px;} .sv2-act button{flex:1;padding:7px 8px;font-size:13px;} .mono{font-family:'IBM Plex Mono',monospace;font-size:12px;letter-spacing:.02em;}
   .sv2-photo{width:260px;flex:none;}
   .svz-wrap{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-md);padding:12px 14px;margin:12px 0;}
   .svz-title{margin:0 0 8px;font-size:13px;font-weight:700;color:var(--ink-1);}
@@ -247,24 +249,24 @@
   .svd-leg b{margin-left:auto;font-variant-numeric:tabular-nums;color:var(--ink-1);}
   .svd-leg span.pc{width:42px;text-align:right;color:var(--ink-3);font-size:12px;}
   @media (max-width:900px){ .svd-grid{grid-template-columns:1fr;} }
-  .sv2-pwrap{position:relative;width:100%;aspect-ratio:1/1;max-height:340px;background:#111;border-radius:10px;overflow:hidden;}
-  .sv2-photo img{width:100%;height:100%;object-fit:contain;background:#111;cursor:zoom-in;display:block;transition:transform .2s;}
+  .sv2-pwrap{position:relative;width:100%;aspect-ratio:4/3;background:#111;border-radius:10px;overflow:hidden;}
+  .sv2-pwrap img{width:100%;height:100%;object-fit:contain;background:#111;cursor:zoom-in;display:block;transition:transform .2s;}
   .sv2-rot{position:absolute;right:8px;bottom:8px;display:flex;gap:6px;}
   .sv2-rot button,.sv2-zrot button{width:34px;height:34px;border:0;border-radius:8px;background:rgba(255,255,255,.92);color:#222;font-size:18px;line-height:1;cursor:pointer;box-shadow:0 1px 4px rgba(0,0,0,.35);}
   .sv2-rot button:hover,.sv2-zrot button:hover{background:#fff;}
-  .sv2-nophoto{width:100%;height:260px;border:1px dashed var(--line-2);border-radius:10px;display:flex;align-items:center;justify-content:center;color:var(--ink-3);}
+  .sv2-nophoto{width:100%;height:120px;border:1px dashed var(--line-2);border-radius:10px;display:flex;align-items:center;justify-content:center;color:var(--ink-3);}
   .sv2-info{flex:1;min-width:240px;display:flex;flex-direction:column;gap:10px;}
   .sv2-lbl{font-size:12px;font-weight:600;color:var(--ink-2);}
-  .sv2-in{flex:1;min-width:0;font-family:'IBM Plex Mono',monospace;font-size:14px;letter-spacing:.04em;}
+  .sv2-in{flex:1;min-width:0;font-family:'IBM Plex Mono',monospace;font-size:13px;letter-spacing:.04em;}
   .sv2-mut{font-size:12.5px;color:var(--ink-3);line-height:1.6;}
-  .sv2-note{font-size:13px;line-height:1.6;border-radius:var(--r-sm);padding:8px 12px;}
+  .sv2-note{font-size:12.5px;line-height:1.45;border-radius:var(--r-sm);padding:6px 10px;}
   .sv2-note.ok{background:var(--green-bg);color:var(--green-fg);} .sv2-note.warn{background:var(--amber-bg);color:var(--amber-fg);} .sv2-note.bad{background:var(--red-bg);color:var(--red-600);}
   .sv2-cand{border:1px solid var(--line);border-radius:var(--r-sm);padding:10px 12px;display:flex;flex-direction:column;gap:6px;align-items:flex-start;}
   .sv2-cand-head{font-size:13px;}
   .sv2-ser{font:500 15px/1.4 'IBM Plex Mono',monospace;letter-spacing:.06em;display:flex;align-items:center;gap:8px;}
   .sv2-ser .sv2-lbl{font:600 11.5px/1.4 Inter,Sarabun,sans-serif;letter-spacing:0;width:64px;flex:none;}
   .sv2-ser span.sv2-bad{background:var(--red-500);color:#fff;border-radius:3px;padding:0 2px;}
-  @media (max-width:700px){ .sv2-grid{grid-template-columns:1fr;} .sv2-photo{width:100%;} }
+  @media (max-width:700px){ .sv2-grid{grid-template-columns:1fr;} }
 
 
   /* ---------- export dropdown ---------- */
@@ -4886,26 +4888,28 @@ function svReasonHtml(i){
   var d = i.match_detail, E = _hmEsc;
   if(i.match_result === 'match' && !(d && d.reason === 'learned')) return '';
   if(!d) return '';
-  if(d.reason === 'learned') return '<div class="sv2-note ok">จับคู่จากที่ HQ เคยยืนยันไว้แล้ว (Serial ที่พิมพ์แบบนี้คือเครื่องนี้)</div>';
-  if(d.reason === 'branch_mismatch') return '<div class="sv2-note bad">Serial นี้อยู่ใน master ของ<b>สาขา ' + E(d.master_store) + '</b> ไม่ใช่สาขานี้ — ตรวจว่าสาขาพิมพ์ถูกไหม หรือเครื่องถูกย้าย (ต้องแก้ที่ master)</div>';
-  if(d.reason === 'duplicate'){ var o = (d.others || []).map(function(x){ return 'สาขา ' + E(x.store_code) + ' ชุด ' + E(x.pos_no); }).join(', '); return '<div class="sv2-note bad">Serial เดียวกันถูกส่งซ้ำจาก ' + o + ' — ตรวจรูปว่าใครพิมพ์ผิด</div>'; }
+  if(d.reason === 'learned') return '<div class="sv2-note ok">✓ HQ เคยยืนยันแล้ว</div>';
+  if(d.reason === 'branch_mismatch') return '<div class="sv2-note bad" title="ตรวจว่าสาขาพิมพ์ถูกไหม หรือเครื่องถูกย้าย (ต้องแก้ที่ master)">Serial นี้อยู่ในสาขา <b>' + E(d.master_store) + '</b>' + (i.asset_code ? ' · <span class="mono">' + E(i.asset_code) + '</span>' : '') + '</div>';
+  if(d.reason === 'duplicate'){ var o = (d.others || []).map(function(x){ return E(x.store_code) + ' ชุด ' + E(x.pos_no); }).join(', '); return '<div class="sv2-note bad">Serial ซ้ำกับสาขา ' + o + '</div>'; }
   if(d.reason !== 'not_in_register' && d.reason !== 'written_off') return '';
   var woH = '';
   if(d.reason === 'written_off'){
     var TY = {sold:'ขายออก (Sales)', other:'ตัดจำหน่าย'};
-    woH = (d.written_off || []).map(function(w){ return '<div class="sv2-note bad"><b>Serial นี้ถูกตัดจำหน่ายแล้ว (สถานะ T)</b> ในทะเบียน — ' + E(w.asset_code) + '/' + E(w.seq) + ' ' + E(w.name || '') + (w.purchase_date ? ' · ซื้อ ' + E(w.purchase_date) : '') + (w.disposed_at ? ' · จำหน่าย ' + E(w.disposed_at) : '') + (w.type ? ' · ' + E(TY[w.type] || w.type) : '') + (w.location ? ' · ที่ตั้งเดิม ' + E(w.location) : '') + '<br>เครื่องนี้ยังใช้งานอยู่ที่สาขา — ตรวจกับฝ่ายบัญชี/ทะเบียนว่าสถานะใน ERP ผิดหรือต้องออกรหัสใหม่' + (w.note ? '<br><span class="sv2-mut">' + E(w.note) + '</span>' : '') + '</div>'; }).join('');
+    woH = (d.written_off || []).slice(0, 1).map(function(w){
+      var tip = [E(w.asset_code) + '/' + E(w.seq), E(w.name || ''), w.purchase_date ? 'ซื้อ ' + E(w.purchase_date) : '', w.disposed_at ? 'จำหน่าย ' + E(w.disposed_at) : '', w.type ? E(TY[w.type] || w.type) : '', w.location ? 'ที่ตั้งเดิม ' + E(w.location) : '', w.note ? E(w.note) : ''].filter(Boolean).join(' · ');
+      return '<div class="sv2-note bad" title="' + tip + '">Serial นี้ถูกตัดจำหน่ายแล้ว (T)</div>'; }).join('');
   }
   var typed = svNorm(i.serial), c = d.candidates || [], h = woH;
   if(!c.length && woH) return h;
   if(!c.length){
-    h += '<div class="sv2-note warn">ไม่พบ Serial นี้ใน master และไม่มีเครื่องที่ใกล้เคียง' + (d.store_no_serial > 0 ? ' · สาขานี้มี <b>' + d.store_no_serial + '</b> รายการใน master ที่ยังไม่มี Serial (อาจเป็นเครื่องนี้ — ไปเติม Serial ที่ master)' : ' · อาจเป็นเครื่องที่ master ยังไม่ลงทะเบียน') + '</div>';
+    h += '<div class="sv2-note warn">ไม่พบ Serial นี้ใน master' + (d.store_no_serial > 0 ? ' · สาขานี้มี <b>' + d.store_no_serial + '</b> รายการที่ master ยังไม่มี Serial' : '') + '</div>';
     return h;
   }
-  h += '<div class="sv2-note warn">ไม่ตรงตัวเป๊ะ แต่พบเครื่องที่ใกล้เคียง (ตัวสีแดง = ตำแหน่งที่ต่าง):</div>';
+  h += '<div class="sv2-note warn">ไม่ตรงเป๊ะ — ใกล้เคียงกับ:</div>';
   c.forEach(function(x){
-    var why = x.kind === 'learned' ? 'HQ เคยยืนยัน' : x.kind === 'confusable' ? 'ต่างที่ตัวที่อ่านสับสนง่าย (O/0, I/1, S/5, B/8)' : 'ต่างกัน ' + x.distance + ' ตัว';
+    var why = x.kind === 'learned' ? 'HQ เคยยืนยัน' : x.kind === 'confusable' ? 'อ่านสับสนง่าย (O/0, I/1…)' : 'ต่าง ' + x.distance + ' ตัว';
     h += '<div class="sv2-cand"><div class="sv2-cand-head"><b>' + E(x.asset_code || '') + '</b><span class="sv2-mut"> · สาขา ' + E(x.store_code) + (x.same_store ? '' : ' (คนละสาขา)') + ' · ' + why + '</span></div>' +
-      '<div class="sv2-ser"><span class="sv2-lbl">สาขาพิมพ์</span>' + svMarkSerial(typed, x.s_idx) + '</div>' +
+      '<div class="sv2-ser"><span class="sv2-lbl">พิมพ์</span>' + svMarkSerial(typed, x.s_idx) + '</div>' +
       '<div class="sv2-ser"><span class="sv2-lbl">master</span>' + svMarkSerial(x.serial, x.m_idx) + '</div>' +
       (i.status === 'submitted' || i.status === 'verified' || i.status === 'returned' ? '<button class="btn-outline" type="button" onclick="svLink(' + i.id + ',' + x.asset_id + ',\'' + E(x.asset_code || '') + '\')">✓ ใช่ เครื่องนี้</button>' : '') + '</div>';
   });
@@ -4913,18 +4917,21 @@ function svReasonHtml(i){
 }
 function svItemCard(i){
   var E = _hmEsc, notes = [];
-  if(i.remark) notes.push('สาขา: ' + E(i.remark)); if(i.counted_by) notes.push('ผู้นับ: ' + E(i.counted_by)); if(i.hq_note) notes.push('HQ: ' + E(i.hq_note));
-  var head = '<div class="sv2-head"><b>' + E(SV_TYPES[i.asset_type] || i.asset_type) + '</b><span>' + svPill(SV_STAT[i.status] || [i.status, 'pending']) + (i.has_device ? ' ' + svPill((i.match_detail && i.match_detail.reason === 'written_off') ? ['ตัดจำหน่ายแล้ว (T)', 'missing'] : (SV_MATCH[i.match_result] || [i.match_result, 'pending'])) : '') + '</span></div>';
-  if(!i.has_device) return '<div class="sv2-card">' + head + '<div class="sv2-mut" style="padding:14px 16px;">สาขาแจ้งว่าไม่มีอุปกรณ์ชนิดนี้' + (notes.length ? '<br>' + notes.join('<br>') : '') + '</div></div>';
+  if(i.remark) notes.push('💬 ' + E(i.remark)); if(i.hq_note) notes.push('HQ: ' + E(i.hq_note));
+  var mp = i.has_device ? svPill((i.match_detail && i.match_detail.reason === 'written_off') ? ['ตัดจำหน่ายแล้ว (T)', 'missing'] : (SV_MATCH[i.match_result] || [i.match_result, 'pending'])) : '';
+  var st = SV_STAT[i.status] || [i.status, 'pending'];
+  var head = '<div class="sv2-head"><div class="sv2-t"><b>' + E(SV_TYPES[i.asset_type] || i.asset_type) + '</b><small class="sv2-st">' + E(st[0]) + '</small></div>' + mp + '</div>';
+  if(!i.has_device) return '<div class="sv2-card">' + head + '<div class="sv2-mut" style="padding:12px 14px;">สาขาแจ้งว่าไม่มีอุปกรณ์ชนิดนี้' + (notes.length ? '<br>' + notes.join('<br>') : '') + '</div></div>';
   var rot = i.photo_url ? svRotGet(i.photo_url) : 0;
   var img = i.photo_url ? '<div class="sv2-pwrap"><img src="' + E(i.photo_url) + '" alt="รูปป้าย" data-serial="' + E(i.serial || '') + '" data-rsrc="' + E(i.photo_url) + '" data-rmode="card" style="' + (rot ? 'transform:rotate(' + rot + 'deg)' : '') + '" onclick="svZoomEl(this)" title="คลิกเพื่อขยาย"><div class="sv2-rot"><button type="button" title="หมุนซ้าย" onclick="svRotBtn(this,-90)">&#8634;</button><button type="button" title="หมุนขวา" onclick="svRotBtn(this,90)">&#8635;</button></div></div>' : '<div class="sv2-nophoto">ไม่มีรูป</div>';
-  var ser = '<div class="sv2-lbl">Serial' + (i.serial ? ' (จาก' + (i.serial_source === 'hq' ? ' HQ' : 'สาขา') + ')' : '') + '</div><div style="display:flex;gap:6px;"><input class="as-select sv2-in" id="svSn-' + i.id + '" value="' + E(i.serial || '') + '" placeholder="อ่านจากรูปแล้วพิมพ์ที่นี่"><button class="btn-outline" type="button" onclick="svSaveSerial(' + i.id + ')">บันทึก</button></div>';
-  var asset = i.asset_code ? '<div class="sv2-note ok">ตรงกับ master: <b>' + E(i.asset_code) + '</b></div>' : '';
+  var ser = '<div style="display:flex;gap:6px;"><input class="as-select sv2-in" id="svSn-' + i.id + '" value="' + E(i.serial || '') + '" placeholder="พิมพ์ Serial จากรูป" title="Serial ' + (i.serial_source === 'hq' ? 'ที่ HQ พิมพ์' : 'จากสาขา') + '"><button class="btn-outline" type="button" onclick="svSaveSerial(' + i.id + ')">บันทึก</button></div>';
+  var reason = svReasonHtml(i);
+  var asset = (i.asset_code && !(i.match_detail && i.match_detail.reason === 'branch_mismatch')) ? '<div class="sv2-note ok">✓ ตรงกับ <span class="mono">' + E(i.asset_code) + '</span></div>' : '';
   var act = '';
-  if(i.status === 'submitted') act += '<button class="add-btn" type="button" ' + (i.serial ? '' : 'disabled title="ต้องมี Serial ก่อน" style="opacity:.5;cursor:not-allowed"') + ' onclick="svVerify(' + i.id + ')">ตรวจแล้ว</button> ';
+  if(i.status === 'submitted') act += '<button class="add-btn" type="button" ' + (i.serial ? '' : 'disabled title="ต้องมี Serial ก่อน" style="opacity:.5;cursor:not-allowed"') + ' onclick="svVerify(' + i.id + ')">✓ ตรวจแล้ว</button>';
   if(i.status === 'submitted' || i.status === 'verified') act += '<button class="btn-outline-red" type="button" onclick="svReturn(' + i.id + ')">รอเช็คอีกรอบ</button>';
-  return '<div class="sv2-card">' + head + '<div class="sv2-body"><div class="sv2-photo">' + img + '</div><div class="sv2-info">' + ser + asset + svReasonHtml(i) +
-    (notes.length ? '<div class="sv2-mut">' + notes.join('<br>') + '</div>' : '') + (act ? '<div style="display:flex;gap:8px;margin-top:auto;">' + act + '</div>' : '') + '</div></div></div>';
+  return '<div class="sv2-card">' + head + '<div class="sv2-body">' + img + ser + asset + reason +
+    (i.counted_by ? '<div class="sv2-mut">ผู้นับ: ' + E(i.counted_by) + '</div>' : '') + (notes.length ? '<div class="sv2-mut">' + notes.join('<br>') + '</div>' : '') + (act ? '<div class="sv2-act">' + act + '</div>' : '') + '</div></div>';
 }
 function svLink(id, assetId, code){
   if(!confirm('ยืนยันว่า Serial ที่สาขาพิมพ์ คือเครื่อง ' + code + ' ?\nระบบจะจำคู่นี้ไว้ (ถ้าสาขาอื่นพิมพ์ผิดแบบเดียวกันจะจับให้อัตโนมัติ) ไม่แก้ข้อมูลใน master')) return;
@@ -5739,7 +5746,7 @@ function toggleSidebar(force){
 /* ── AUTO-UPDATE: เช็กเวอร์ชันหน้าเว็บ (กันเครื่องหน้างานค้างหน้าเก่าในแคช) ──
    ทุกครั้งที่ deploy ต้องแก้ APP_VERSION ในไฟล์ .html ทั้ง 3 ไฟล์ และ version.json ให้เป็นเลขเดียวกัน */
 (function () {
-  var APP_VERSION = '2026-12-15.9';
+  var APP_VERSION = '2026-12-15.10';
   var busy = false;
   function atLogin() { return (function(){var o=document.getElementById('loginOverlay');return !!o && getComputedStyle(o).display!=='none';})(); }
   function go(v) {
