@@ -24,6 +24,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
+import serial_match
+
 VERSION = "0.1.0"
 ASSET_TYPES = ["all_in_one", "scanner", "printer_tm80", "cash_drawer", "ups"]
 MAX_PHOTO_BYTES = 8 * 1024 * 1024
@@ -133,39 +135,99 @@ def set_serial(cur, sub_id: int, serial: Optional[str], source: Optional[str]):
         )
 
 
+_reg_cache = {"t": 0.0, "rows": []}
+
+
+def _register_rows(cur):
+    """รายการใน Register ที่มี Serial (แคช 60 วินาที) ใช้หาคู่ใกล้เคียง"""
+    if time.time() - _reg_cache["t"] > 60:
+        cur.execute("SELECT asset_id, store_code, asset_code, serial_norm FROM survey_register_v WHERE COALESCE(serial_norm,'') <> ''")
+        _reg_cache["rows"] = [dict(r) for r in cur.fetchall()]
+        _reg_cache["t"] = time.time()
+    return _reg_cache["rows"]
+
+
+def _safe(cur, fn, default=None):
+    """ทำส่วนเสริม (คู่ใกล้เคียง/ที่เคยยืนยัน) โดยไม่ให้ทำลายการจับคู่หลักถ้าตารางใหม่ยังไม่ได้สร้าง"""
+    cur.execute("SAVEPOINT sm")
+    try:
+        r = fn()
+        cur.execute("RELEASE SAVEPOINT sm")
+        return r
+    except psycopg2.Error:
+        cur.execute("ROLLBACK TO SAVEPOINT sm")
+        return default
+
+
 def run_match(cur, sub_id: int):
-    """จับคู่ Serial ของแถวนี้กับ Register -> ไม่แก้ assets"""
+    """จับคู่ Serial ของแถวนี้กับ Register -> ไม่แก้ assets
+    เก็บเหตุผล/คู่ใกล้เคียงไว้ใน match_detail (jsonb) ให้ HQ เห็นว่าทำไมจับไม่ได้และตัวไหนต่าง"""
     cur.execute(
         "SELECT id, round_id, store_code, serial_norm, has_device FROM survey_submissions WHERE id=%s", (sub_id,)
     )
     s = cur.fetchone()
     if not s or not s["has_device"] or not s["serial_norm"]:
-        cur.execute("UPDATE survey_submissions SET match_result='pending', matched_asset_id=NULL WHERE id=%s", (sub_id,))
+        _write_match(cur, sub_id, "pending", None, None)
         return "pending"
     cur.execute(
-        "SELECT COUNT(*) AS n FROM survey_submissions WHERE round_id=%s AND serial_norm=%s AND id<>%s "
+        "SELECT store_code, pos_no FROM survey_submissions WHERE round_id=%s AND serial_norm=%s AND id<>%s "
         "AND has_device AND status IN ('submitted','verified')",
         (s["round_id"], s["serial_norm"], sub_id),
     )
-    dup = cur.fetchone()["n"] > 0
+    dups = cur.fetchall()
     cur.execute("SELECT asset_id, store_code FROM survey_register_v WHERE serial_norm=%s", (s["serial_norm"],))
     regs = cur.fetchall()
     asset_id = None
-    if dup:
+    detail = None
+    if dups:
         result = "duplicate"
+        detail = {"reason": "duplicate", "others": [{"store_code": d["store_code"], "pos_no": d["pos_no"]} for d in dups[:5]]}
     elif not regs:
         result = "not_in_register"
+        learned = _safe(cur, lambda: _learned_ids(cur, s["serial_norm"]), set())
+        rows = _register_rows(cur)
+        hit = [r for r in rows if r["asset_id"] in learned]
+        if hit:   # HQ เคยยืนยันคู่นี้แล้ว (พิมพ์ผิดแบบเดิม) -> จับให้อัตโนมัติ
+            same = [r for r in hit if r["store_code"] == s["store_code"]]
+            pick = (same or hit)[0]
+            result = "match" if same else "branch_mismatch"
+            asset_id = pick["asset_id"]
+            detail = {"reason": "learned", "master_store": pick["store_code"]}   # ข้อความแสดงผลอยู่ฝั่งหน้าเว็บ
+        else:
+            cands = serial_match.analyze(s["serial_norm"], s["store_code"], rows, learned)
+            no_serial = _safe(cur, lambda: _store_no_serial_count(cur, s["store_code"]), 0)
+            detail = {"reason": "not_in_register", "candidates": cands, "store_no_serial": no_serial}
     else:
         same = [r for r in regs if r["store_code"] == s["store_code"]]
         if same:
             result, asset_id = "match", same[0]["asset_id"]
         else:
             result, asset_id = "branch_mismatch", regs[0]["asset_id"]
-    cur.execute(
-        "UPDATE survey_submissions SET match_result=%s, matched_asset_id=%s, updated_at=now() WHERE id=%s",
-        (result, asset_id, sub_id),
-    )
+            detail = {"reason": "branch_mismatch", "master_store": regs[0]["store_code"]}
+    _write_match(cur, sub_id, result, asset_id, detail)
     return result
+
+
+def _learned_ids(cur, serial_norm):
+    cur.execute("SELECT asset_id FROM survey_serial_confirmations WHERE serial_norm=%s", (serial_norm,))
+    return {r["asset_id"] for r in cur.fetchall()}
+
+
+def _store_no_serial_count(cur, store_code):
+    cur.execute("SELECT COUNT(*) AS n FROM survey_register_v WHERE store_code=%s AND COALESCE(serial_norm,'')=''", (store_code,))
+    return cur.fetchone()["n"]
+
+
+def _write_match(cur, sub_id, result, asset_id, detail):
+    payload = psycopg2.extras.Json(detail) if detail is not None else None
+    ok = _safe(cur, lambda: cur.execute(
+        "UPDATE survey_submissions SET match_result=%s, matched_asset_id=%s, match_detail=%s, updated_at=now() WHERE id=%s",
+        (result, asset_id, payload, sub_id)) or True, False)
+    if not ok:   # ยังไม่ได้รัน migration_007 (ไม่มีคอลัมน์ match_detail) -> เก็บเฉพาะผลหลักเหมือนเดิม
+        cur.execute(
+            "UPDATE survey_submissions SET match_result=%s, matched_asset_id=%s, updated_at=now() WHERE id=%s",
+            (result, asset_id, sub_id),
+        )
 
 
 def sniff_image(b: bytes) -> Optional[str]:
@@ -573,7 +635,7 @@ def hq_store(store_code: str, round_id: int, u=Depends(hq_user)):
         cur.execute(
             "SELECT x.id, x.pos_no, x.asset_type, x.has_device, x.serial_confirmed AS serial, x.serial_source, x.photo_url, "
             "x.remark, x.match_result, x.matched_asset_id, r.asset_code, x.status, x.counted_by, x.submitted_at, "
-            "x.verified_by, x.verified_at, x.hq_note FROM survey_submissions x "
+            "x.verified_by, x.verified_at, x.hq_note, to_jsonb(x) -> 'match_detail' AS match_detail FROM survey_submissions x "
             "LEFT JOIN survey_register_v r ON r.asset_id = x.matched_asset_id "
             "WHERE x.round_id=%s AND x.store_code=%s ORDER BY x.pos_no, array_position(%s::text[], x.asset_type)",
             (round_id, store_code, ASSET_TYPES),
@@ -612,6 +674,39 @@ def hq_set_serial(sub_id: int, body: SerialIn, u=Depends(hq_editor)):
         result = run_match(cur, sub_id)
         audit(cur, u["email"], "hq_set_serial", row["store_code"], {"id": sub_id, "serial": serial, "match": result})
     return {"ok": True, "match_result": result}
+
+
+class LinkIn(BaseModel):
+    asset_id: int
+
+
+@app.post("/hq/submissions/{sub_id}/link")
+def hq_link(sub_id: int, body: LinkIn, u=Depends(hq_editor)):
+    """HQ ยืนยันว่า Serial ที่สาขาพิมพ์ (ที่ต่างจาก Register เล็กน้อย) คือเครื่องนี้
+    เก็บคู่ไว้เรียนรู้ (ไม่แก้ assets และไม่แก้ Serial ที่สาขาพิมพ์ — เก็บหลักฐานเดิมไว้)"""
+    with db() as cur:
+        cur.execute("SELECT id, store_code, has_device, serial_norm FROM survey_submissions WHERE id=%s FOR UPDATE", (sub_id,))
+        row = cur.fetchone()
+        if not row:
+            raise HTTPException(404)
+        if not row["has_device"] or not row["serial_norm"]:
+            raise HTTPException(409, "รายการนี้ยังไม่มี Serial ให้จับคู่")
+        cur.execute("SELECT asset_id, asset_code FROM survey_register_v WHERE asset_id=%s", (body.asset_id,))
+        reg = cur.fetchone()
+        if not reg:
+            raise HTTPException(404, "ไม่พบเครื่องนี้ใน Register")
+        try:
+            cur.execute("SAVEPOINT lk")
+            cur.execute(
+                "INSERT INTO survey_serial_confirmations (serial_norm, asset_id, confirmed_by) VALUES (%s,%s,%s) "
+                "ON CONFLICT (serial_norm, asset_id) DO NOTHING", (row["serial_norm"], body.asset_id, u["email"]))
+            cur.execute("RELEASE SAVEPOINT lk")
+        except psycopg2.errors.UndefinedTable:
+            cur.execute("ROLLBACK TO SAVEPOINT lk")
+            raise HTTPException(503, "ยังไม่ได้รัน migration_007 (ตาราง survey_serial_confirmations)")
+        result = run_match(cur, sub_id)
+        audit(cur, u["email"], "hq_link_serial", row["store_code"], {"id": sub_id, "asset_id": body.asset_id, "asset_code": reg["asset_code"], "match": result})
+    return {"ok": True, "match_result": result, "asset_code": reg["asset_code"]}
 
 
 @app.post("/hq/submissions/{sub_id}/verify")
