@@ -262,11 +262,12 @@
   .sv2-mut{font-size:12.5px;color:var(--ink-3);line-height:1.6;}
   .sv2-note{font-size:12.5px;line-height:1.45;border-radius:var(--r-sm);padding:6px 10px;}
   .sv2-note.ok{background:var(--green-bg);color:var(--green-fg);} .sv2-note.warn{background:var(--amber-bg);color:var(--amber-fg);} .sv2-note.bad{background:var(--red-bg);color:var(--red-600);}
-  .sv2-cand{border:1px solid var(--line);border-radius:var(--r-sm);padding:10px 12px;display:flex;flex-direction:column;gap:6px;align-items:flex-start;}
-  .sv2-cand-head{font-size:13px;}
-  .sv2-ser{font:500 15px/1.4 'IBM Plex Mono',monospace;letter-spacing:.06em;display:flex;align-items:center;gap:8px;}
-  .sv2-ser .sv2-lbl{font:600 11.5px/1.4 Inter,Sarabun,sans-serif;letter-spacing:0;width:64px;flex:none;}
-  .sv2-ser span.sv2-bad{background:var(--red-500);color:#fff;border-radius:3px;padding:0 2px;}
+  .sv2-cand{border:1px solid var(--line);border-radius:var(--r-sm);padding:8px 10px;display:flex;flex-direction:column;gap:4px;align-items:stretch;min-width:0;}
+  .sv2-cand-head{font-size:12.5px;line-height:1.35;} .sv2-cand-head .sv2-mut{display:block;font-size:11.5px;line-height:1.35;}
+  .sv2-ser{font:500 12.5px/1.4 'IBM Plex Mono',monospace;letter-spacing:.01em;display:flex;align-items:baseline;gap:6px;min-width:0;} .sv2-chars{min-width:0;overflow-wrap:anywhere;word-break:break-all;}
+  .sv2-ser .sv2-lbl{font:600 11.5px/1.4 Inter,Sarabun,sans-serif;letter-spacing:0;width:40px;flex:none;color:var(--ink-3);}
+  .sv2-ser i.sv2-bad{font-style:normal;background:var(--red-500);color:#fff;border-radius:3px;padding:0 1px;}
+  .sv2-cand .btn-outline{padding:5px 10px;font-size:12.5px;align-self:flex-start;}
   @media (max-width:700px){ .sv2-grid{grid-template-columns:1fr;} }
 
 
@@ -4906,8 +4907,8 @@ function svNorm(t){ return String(t || '').toUpperCase().replace(/[^A-Z0-9]/g, '
 /* แสดง Serial แบบตัวอักษรเว้นระยะ และไฮไลต์ตำแหน่งที่ไม่ตรง (idx = ตำแหน่งใน Serial ที่ตัดอักขระพิเศษแล้ว) */
 function svMarkSerial(ser, idx){
   var h = '', set = {}; (idx || []).forEach(function(k){ set[k] = 1; });
-  for(var k = 0; k < ser.length; k++){ h += '<span class="' + (set[k] ? 'sv2-bad' : '') + '">' + _hmEsc(ser[k]) + '</span>'; }
-  return h;
+  for(var k = 0; k < ser.length; k++){ h += set[k] ? '<i class="sv2-bad">' + _hmEsc(ser[k]) + '</i>' : _hmEsc(ser[k]); }
+  return '<span class="sv2-chars">' + h + '</span>';
 }
 function svReasonHtml(i){
   var d = i.match_detail, E = _hmEsc;
@@ -4934,7 +4935,7 @@ function svReasonHtml(i){
   h += '<div class="sv2-note warn">ไม่ตรงเป๊ะ — ใกล้เคียงกับ:</div>';
   c.forEach(function(x){
     var why = x.kind === 'learned' ? 'HQ เคยยืนยัน' : x.kind === 'confusable' ? 'อ่านสับสนง่าย (O/0, I/1…)' : 'ต่าง ' + x.distance + ' ตัว';
-    h += '<div class="sv2-cand"><div class="sv2-cand-head"><b>' + E(x.asset_code || '') + '</b><span class="sv2-mut"> · สาขา ' + E(x.store_code) + (x.same_store ? '' : ' (คนละสาขา)') + ' · ' + why + '</span></div>' +
+    h += '<div class="sv2-cand"><div class="sv2-cand-head"><b>' + E(x.asset_code || '') + '</b><span class="sv2-mut">สาขา ' + E(x.store_code) + (x.same_store ? '' : ' (คนละสาขา)') + ' · ' + why + '</span></div>' +
       '<div class="sv2-ser"><span class="sv2-lbl">พิมพ์</span>' + svMarkSerial(typed, x.s_idx) + '</div>' +
       '<div class="sv2-ser"><span class="sv2-lbl">master</span>' + svMarkSerial(x.serial, x.m_idx) + '</div>' +
       (i.status === 'submitted' || i.status === 'verified' || i.status === 'returned' ? '<button class="btn-outline" type="button" onclick="svLink(' + i.id + ',' + x.asset_id + ',\'' + E(x.asset_code || '') + '\')">✓ ใช่ เครื่องนี้</button>' : '') + '</div>';
@@ -5775,7 +5776,7 @@ function toggleSidebar(force){
 /* ── AUTO-UPDATE: เช็กเวอร์ชันหน้าเว็บ (กันเครื่องหน้างานค้างหน้าเก่าในแคช) ──
    ทุกครั้งที่ deploy ต้องแก้ APP_VERSION ในไฟล์ .html ทั้ง 3 ไฟล์ และ version.json ให้เป็นเลขเดียวกัน */
 (function () {
-  var APP_VERSION = '2026-12-15.12';
+  var APP_VERSION = '2026-12-15.13';
   var busy = false;
   function atLogin() { return (function(){var o=document.getElementById('loginOverlay');return !!o && getComputedStyle(o).display!=='none';})(); }
   function go(v) {
