@@ -224,6 +224,10 @@
   .svz-wrap{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-md);padding:12px 14px;margin:12px 0;}
   .svz-title{margin:0 0 8px;font-size:13px;font-weight:700;color:var(--ink-1);}
   .svz-title span{font-weight:400;color:var(--ink-3);font-size:12px;}
+  .svr-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;}
+  .svr{text-align:left;font:inherit;cursor:pointer;background:#fff;border:1.5px solid var(--line);border-left:4px solid var(--c);border-radius:10px;padding:8px 10px;display:flex;flex-direction:column;gap:4px;transition:border-color .12s,background .12s;}
+  .svr:hover{border-color:var(--c);} .svr.on{border-color:var(--c);background:#F8FAFC;box-shadow:0 0 0 2px var(--c) inset;}
+  .svr .n{font-size:12px;color:var(--ink-2);} .svr .v{display:flex;align-items:baseline;gap:8px;} .svr b{font-size:20px;color:var(--c);} .svr em{font-style:normal;font-size:12px;color:var(--ink-3);} .svr.zero{opacity:.5;}
   .svz-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:8px;}
   .svz{position:relative;text-align:left;font:inherit;cursor:pointer;background:#fff;border:1.5px solid var(--line);border-radius:10px;padding:8px 10px 9px;transition:border-color .12s,background .12s;}
   .svz:hover{border-color:#e7a0a8;}
@@ -4728,12 +4732,12 @@ function _focusNoScroll(id){
 
 /* ============ Store Survey (หน้าเนทีฟ) — เรียก Survey API ด้วย token Fix Asset ============ */
 var SV_API = 'https://fixasset-production.up.railway.app';
-var SV = {rounds:[], rid:null, summary:[], cur:null, loaded:false, zone:''};
+var SV = {rounds:[], rid:null, summary:[], cur:null, loaded:false, zone:'', res:''};
 var SV_TYPES = {all_in_one:'All in One', scanner:'Scanner', printer_tm80:'Printer TM-80', cash_drawer:'Cash Drawer', ups:'UPS'};
 var SV_MATCH = {pending:['รอ Serial','pending'], match:['ตรงทะเบียน','verified'], branch_mismatch:['ผิดสาขา','damaged'], not_in_register:['ไม่พบในทะเบียน','unmatched'], duplicate:['Serial ซ้ำ','missing']};
 var SV_STAT = {draft:['ร่าง','pending'], submitted:['ส่งแล้ว','damaged'], verified:['ตรวจแล้ว','verified'], returned:['รอเช็คอีกรอบ','missing']};
 function svPill(m){ return '<span class="status-pill ' + m[1] + '"><span class="sp-dot"></span>' + m[0] + '</span>'; }
-function svReset(){ SV = {rounds:[], rid:null, summary:[], cur:null, loaded:false, zone:''}; }
+function svReset(){ SV = {rounds:[], rid:null, summary:[], cur:null, loaded:false, zone:'', res:''}; }
 async function svApi(path, opt){
   opt = opt || {}; opt.headers = Object.assign({Authorization:'Bearer ' + authToken}, opt.headers || {});
   if(opt.body && !opt.headers['Content-Type']) opt.headers['Content-Type'] = 'application/json';
@@ -4820,11 +4824,14 @@ function svPaintDash(){
   var S = svScope(), st = {not:0, fill:0, recheck:0, sub:0, done:0}, m = {m_match:0, m_notreg:0, m_wo:0, m_branch:0, m_dup:0, m_pending:0, no_device:0};
   S.forEach(function(s){ st[svStoreState(s)]++; Object.keys(m).forEach(function(k){ m[k] += (+s[k] || 0); }); });
   var devTotal = Object.keys(m).reduce(function(a, k){ return a + m[k]; }, 0);
-  var prog = svBarBlock('ความคืบหน้ารายสาขา', [['ยังไม่เริ่ม', st.not, '#CBD0DA'], ['กำลังกรอก', st.fill, '#D97706'], ['ส่งแล้ว รอ HQ ตรวจ', st.sub, '#2563EB'], ['รอเช็คอีกรอบ (ส่งกลับให้สาขา)', st.recheck, '#C2410C'], ['ตรวจแล้ว', st.done, '#17753A']], S.length, 'สาขา');
-  var mt = svBarBlock('ผลจับคู่กับทะเบียน (รายการที่สาขาส่ง)', [['ตรงทะเบียน', m.m_match, '#17753A'], ['ไม่พบในทะเบียน', m.m_notreg, '#6D28D9'], ['ตัดจำหน่ายแล้ว (T) แต่ยังใช้งานอยู่', m.m_wo, '#334155'], ['ผิดสาขา', m.m_branch, '#DC2626'], ['Serial ซ้ำ', m.m_dup, '#7F1D1D'], ['รอ Serial', m.m_pending, '#D97706'], ['แจ้งว่าไม่มีอุปกรณ์', m.no_device, '#CBD0DA']], devTotal, 'รายการ');
-  var zt = '';
-  el.innerHTML = '<div class="svd-grid">' + prog + mt + '</div>' + zt;
+  var defs = [['m_match','ตรงทะเบียน','#17753A'], ['m_notreg','ไม่พบในทะเบียน','#6D28D9'], ['m_wo','ตัดจำหน่ายแล้ว (T)','#334155'], ['m_branch','ผิดสาขา','#DC2626'], ['m_dup','Serial ซ้ำ','#7F1D1D'], ['m_pending','รอ Serial','#D97706'], ['no_device','แจ้งว่าไม่มีอุปกรณ์','#8A93A3']];
+  var tiles = defs.map(function(x){
+    var v = m[x[0]], on = SV.res === x[0];
+    return '<button type="button" class="svr' + (on ? ' on' : '') + (v ? '' : ' zero') + '" style="--c:' + x[2] + '" onclick="svPickRes(\'' + x[0] + '\')"><span class="n">' + _hmEsc(x[1]) + '</span><span class="v"><b>' + v + '</b><em>' + (devTotal ? Math.round(v * 100 / devTotal) : 0) + '%</em></span></button>';
+  }).join('');
+  el.innerHTML = '<div class="svz-wrap"><p class="svz-title">รายการสาขาที่ส่ง <span>' + (SV.res ? '· กรองสาขาที่มี "' + _hmEsc((defs.filter(function(x){ return x[0] === SV.res; })[0] || ['', ''])[1]) + '" (กดซ้ำเพื่อยกเลิก)' : '· ' + devTotal + ' รายการ · กดเพื่อดูสาขาที่มีรายการนั้น') + '</span></p><div class="svr-grid">' + tiles + '</div></div>';
 }
+function svPickRes(k){ SV.res = (SV.res === k) ? '' : k; svPaintDash(); svPaintList(); }
 function svPaintKpi(){
   var S = svScope(), n = function(f){ return S.filter(f).length; }, sum = function(k){ return S.reduce(function(a, s){ return a + (+s[k]); }, 0); };
   var started = n(function(s){ return +s.rows > 0; }), sub = n(function(s){ return +s.rows > 0 && +s.draft === 0 && +s.returned === 0; });
@@ -4839,9 +4846,10 @@ function svPaintList(){
   var q = (document.getElementById('svSearch').value || '').toLowerCase(), tab = document.getElementById('svTab').value;
   var f = svScope().filter(function(s){
     if(q && s.store_code.indexOf(q) < 0 && s.name.toLowerCase().indexOf(q) < 0) return false;
+    if(SV.res && !(+s[SV.res] > 0)) return false;
     return {all:true, not:+s.rows === 0 || +s.draft > 0, need:+s.need_serial > 0, iss:+s.issues > 0, sub:+s.submitted > 0}[tab];
   });
-  document.getElementById('svCount').textContent = SV.rid ? ('พบ ' + f.length + ' สาขา จาก ' + svScope().length + (SV.zone ? ' (เขต ' + SV.zone + ')' : '')) : 'ยังไม่มีรอบสำรวจ — กด "+ สร้างรอบใหม่"';
+  document.getElementById('svCount').textContent = SV.rid ? ('พบ ' + f.length + ' สาขา จาก ' + svScope().length + (SV.zone ? ' (เขต ' + SV.zone + ')' : '') + (SV.res ? ' · กรองตามผลจับคู่' : '')) : 'ยังไม่มีรอบสำรวจ — กด "+ สร้างรอบใหม่"';
   var num = function(v, red){ return '<td style="text-align:right;' + (red && +v > 0 ? 'color:var(--red-fg);font-weight:600;' : '') + '">' + v + '</td>'; };
   document.getElementById('svRows').innerHTML = f.length ? f.map(function(s){
     return '<tr style="cursor:pointer" onclick="svOpenStore(\'' + s.store_code + '\')"><td><b>' + _hmEsc(s.store_code) + '</b></td><td>' + _hmEsc(s.name) + (+s.rows === 0 ? ' <span style="color:var(--ink-3);font-size:12px;">(ยังไม่เริ่ม)</span>' : '') + '</td>' + num(s.submitted) + num(s.verified) + num(s.returned) + num(s.need_serial) + num(s.issues, true) + '</tr>';
@@ -5730,7 +5738,7 @@ function toggleSidebar(force){
 /* ── AUTO-UPDATE: เช็กเวอร์ชันหน้าเว็บ (กันเครื่องหน้างานค้างหน้าเก่าในแคช) ──
    ทุกครั้งที่ deploy ต้องแก้ APP_VERSION ในไฟล์ .html ทั้ง 3 ไฟล์ และ version.json ให้เป็นเลขเดียวกัน */
 (function () {
-  var APP_VERSION = '2026-12-15.7';
+  var APP_VERSION = '2026-12-15.8';
   var busy = false;
   function atLogin() { return (function(){var o=document.getElementById('loginOverlay');return !!o && getComputedStyle(o).display!=='none';})(); }
   function go(v) {
