@@ -219,6 +219,18 @@ def run_match(cur, sub_id: int):
     return result
 
 
+_seq_ok = {"v": False}
+
+
+def _seq_sql(cur):
+    """(คอลัมน์, JOIN) สำหรับ SEQ ของ asset ที่จับคู่ — ใช้ view survey_asset_seq_v (migration_011); ถ้ายังไม่ได้สร้างจะคืน NULL ไม่ให้หน้าพัง"""
+    if not _seq_ok["v"]:
+        _seq_ok["v"] = bool(_safe(cur, lambda: (cur.execute("SELECT 1 FROM survey_asset_seq_v LIMIT 1"), True)[1], False))
+    if _seq_ok["v"]:
+        return "q.seq AS asset_seq", " LEFT JOIN survey_asset_seq_v q ON q.asset_id = x.matched_asset_id "
+    return "NULL::text AS asset_seq", " "
+
+
 def _written_off_rows(cur, serial_norm):
     """เครื่องที่ตัดจำหน่ายแล้ว (assets.status<>'active') ที่ Serial ตรงกัน — อ่านจาก view survey_written_off_v (migration_008)"""
     cur.execute(
@@ -735,11 +747,12 @@ def hq_store(store_code: str, round_id: int, u=Depends(hq_user)):
         st = cur.fetchone()
         if not st:
             raise HTTPException(404, "ไม่พบสาขา")
+        sq_col, sq_join = _seq_sql(cur)
         cur.execute(
             "SELECT x.id, x.pos_no, x.asset_type, x.has_device, x.serial_confirmed AS serial, x.serial_source, x.photo_url, "
-            "x.remark, x.match_result, x.matched_asset_id, r.asset_code, x.status, x.counted_by, x.submitted_at, "
+            "x.remark, x.match_result, x.matched_asset_id, r.asset_code, " + sq_col + ", x.status, x.counted_by, x.submitted_at, "
             "x.verified_by, x.verified_at, x.hq_note, to_jsonb(x) -> 'match_detail' AS match_detail FROM survey_submissions x "
-            "LEFT JOIN survey_register_v r ON r.asset_id = x.matched_asset_id "
+            "LEFT JOIN survey_register_v r ON r.asset_id = x.matched_asset_id " + sq_join +
             "WHERE x.round_id=%s AND x.store_code=%s ORDER BY x.pos_no, array_position(%s::text[], x.asset_type)",
             (round_id, store_code, ASSET_TYPES),
         )
@@ -764,12 +777,13 @@ def hq_items(round_id: int, result: str, u=Depends(hq_user)):
     if not cond:
         raise HTTPException(400, "result ไม่ถูกต้อง")
     with db() as cur:
+        sq_col, sq_join = _seq_sql(cur)
         cur.execute(
             "SELECT x.id, x.store_code, s.name AS store_name, s.zone_code, x.pos_no, x.asset_type, x.has_device, x.serial_confirmed AS serial, "
-            "x.serial_source, x.photo_url, x.remark, x.match_result, x.matched_asset_id, r.asset_code, x.status, x.counted_by, x.submitted_at, "
+            "x.serial_source, x.photo_url, x.remark, x.match_result, x.matched_asset_id, r.asset_code, " + sq_col + ", x.status, x.counted_by, x.submitted_at, "
             "x.verified_by, x.verified_at, x.hq_note, to_jsonb(x) -> 'match_detail' AS match_detail "
             "FROM survey_submissions x JOIN survey_stores s ON s.store_code = x.store_code AND s.in_scope "
-            "LEFT JOIN survey_register_v r ON r.asset_id = x.matched_asset_id "
+            "LEFT JOIN survey_register_v r ON r.asset_id = x.matched_asset_id " + sq_join +
             "WHERE x.round_id=%s AND (" + cond + ") "
             "ORDER BY x.store_code, x.pos_no, array_position(%s::text[], x.asset_type) LIMIT 1500",
             (round_id, ASSET_TYPES),
@@ -913,11 +927,12 @@ def hq_export(round_id: int, u=Depends(hq_user)):
     from openpyxl import Workbook
 
     with db() as cur:
+        sq_col, sq_join = _seq_sql(cur)
         cur.execute(
             "SELECT x.store_code, s.name, s.zone_code, x.pos_no, x.asset_type, x.has_device, x.serial_confirmed, x.serial_source, "
-            "x.match_result, r.asset_code, x.status, x.counted_by, x.submitted_at, x.photo_url, x.remark, x.hq_note "
+            "x.match_result, r.asset_code, " + sq_col + ", x.status, x.counted_by, x.submitted_at, x.photo_url, x.remark, x.hq_note "
             "FROM survey_submissions x JOIN survey_stores s USING (store_code) "
-            "LEFT JOIN survey_register_v r ON r.asset_id = x.matched_asset_id "
+            "LEFT JOIN survey_register_v r ON r.asset_id = x.matched_asset_id " + sq_join +
             "WHERE x.round_id=%s ORDER BY x.store_code, x.pos_no, array_position(%s::text[], x.asset_type)",
             (round_id, ASSET_TYPES),
         )
@@ -925,13 +940,13 @@ def hq_export(round_id: int, u=Depends(hq_user)):
     wb = Workbook()
     ws = wb.active
     ws.title = "Survey"
-    head = ["Store", "Name", "Zone", "POS", "Type", "Has device", "Serial", "Serial by", "Match", "Asset Code",
+    head = ["Store", "Name", "Zone", "POS", "Type", "Has device", "Serial", "Serial by", "Match", "Asset Code", "SEQ",
             "Status", "Counted by", "Submitted at", "Photo", "Remark", "HQ note"]
     ws.append(head)
     for r in rows:
         ws.append([
             r["store_code"], r["name"], r["zone_code"], r["pos_no"], r["asset_type"], "Y" if r["has_device"] else "N",
-            r["serial_confirmed"], r["serial_source"], r["match_result"], r["asset_code"], r["status"], r["counted_by"],
+            r["serial_confirmed"], r["serial_source"], r["match_result"], r["asset_code"], r["asset_seq"], r["status"], r["counted_by"],
             r["submitted_at"].replace(tzinfo=None) if r["submitted_at"] else None, r["photo_url"], r["remark"], r["hq_note"],
         ])
     ws.freeze_panes = "A2"

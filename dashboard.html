@@ -4950,7 +4950,7 @@ function svReasonHtml(i){
   if(!d) return '';
   if(d.reason === 'in_stock') return '<div class="sv2-note warn">อยู่ในคลัง <b>' + E(d.master_store) + '</b> · ต้องโอนย้ายในระบบมาที่สาขานี้</div>';
   if(d.reason === 'learned') return '<div class="sv2-note ok">✓ HQ เคยยืนยันแล้ว</div>';
-  if(d.reason === 'branch_mismatch') return '<div class="sv2-note bad" title="ตรวจว่าสาขาพิมพ์ถูกไหม หรือเครื่องถูกย้าย (ต้องแก้ที่ master)">Serial นี้อยู่ในสาขา <b>' + E(d.master_store) + '</b>' + (i.asset_code ? ' · <span class="mono">' + E(i.asset_code) + '</span>' : '') + '</div>';
+  if(d.reason === 'branch_mismatch') return '<div class="sv2-note bad" title="ตรวจว่าสาขาพิมพ์ถูกไหม หรือเครื่องถูกย้าย (ต้องแก้ที่ master)">Serial นี้อยู่ในสาขา <b>' + E(d.master_store) + '</b>' + (i.asset_code ? ' · <span class="mono">' + E(svAcode(i)) + '</span>' : '') + '</div>';
   if(d.reason === 'duplicate'){ var o = (d.others || []).map(function(x){ return E(x.store_code) + ' ชุด ' + E(x.pos_no); }).join(', '); return '<div class="sv2-note bad">Serial ซ้ำกับสาขา ' + o + '</div>'; }
   if(d.reason !== 'not_in_register' && d.reason !== 'written_off') return '';
   var woH = '';
@@ -4976,6 +4976,7 @@ function svReasonHtml(i){
   });
   return h;
 }
+function svAcode(i){ return (i.asset_code || '') + (i.asset_code && i.asset_seq != null && i.asset_seq !== '' ? 'SEQ' + i.asset_seq : ''); }
 function svDelBtn(i){ return '<button class="sv2-x" type="button" title="ลบรายการนี้ (ซ้ำ/ส่งผิด)" onclick="svDelItem(' + i.id + ')">✕</button>'; }
 function svDelItem(id){ if(!confirm('ลบรายการนี้ออกจากรอบสำรวจ?\nใช้เมื่อสาขากรอกซ้ำ/ส่งผิด — ลบถาวร ย้อนกลับไม่ได้ (มีบันทึกใน Activity Log)')) return;
   svMutate(async function(){ await svApi('/hq/submissions/' + id, {method:'DELETE'}); showToast('ลบรายการแล้ว'); }); }
@@ -4992,7 +4993,7 @@ function svItemCard(i){
   var img = i.photo_url ? '<div class="sv2-pwrap"><img src="' + E(i.photo_url) + '" alt="รูปป้าย" data-serial="' + E(i.serial || '') + '" data-rsrc="' + E(i.photo_url) + '" data-rmode="card" style="' + (rot ? 'transform:rotate(' + rot + 'deg)' : '') + '" onclick="svZoomEl(this)" title="คลิกเพื่อขยาย"><div class="sv2-rot"><button type="button" title="หมุนซ้าย" onclick="svRotBtn(this,-90)">&#8634;</button><button type="button" title="หมุนขวา" onclick="svRotBtn(this,90)">&#8635;</button></div></div>' : '<div class="sv2-nophoto">ไม่มีรูป</div>';
   var ser = '<div style="display:flex;gap:6px;"><input class="as-select sv2-in" id="svSn-' + i.id + '" value="' + E(i.serial || '') + '" placeholder="พิมพ์ Serial จากรูป" title="Serial ' + (i.serial_source === 'hq' ? 'ที่ HQ พิมพ์' : 'จากสาขา') + '"><button class="btn-outline" type="button" onclick="svSaveSerial(' + i.id + ')">บันทึก</button></div>';
   var reason = svReasonHtml(i);
-  var asset = (i.asset_code && !(i.match_detail && i.match_detail.reason === 'branch_mismatch')) ? '<div class="sv2-note ok">✓ ตรงกับ <span class="mono">' + E(i.asset_code) + '</span></div>' : '';
+  var asset = (i.asset_code && !(i.match_detail && i.match_detail.reason === 'branch_mismatch')) ? '<div class="sv2-note ok">✓ ตรงกับ <span class="mono">' + E(svAcode(i)) + '</span></div>' : '';
   var act = '';
   if(i.status === 'submitted') act += '<button class="add-btn" type="button" ' + (i.serial ? '' : 'disabled title="ต้องมี Serial ก่อน" style="opacity:.5;cursor:not-allowed"') + ' onclick="svVerify(' + i.id + ')">✓ ตรวจแล้ว</button>';
   if(i.status === 'submitted' || i.status === 'verified') act += '<button class="btn-outline-red" type="button" onclick="svReturn(' + i.id + ')">รอเช็คอีกรอบ</button>';
@@ -5815,7 +5816,7 @@ function toggleSidebar(force){
 /* ── AUTO-UPDATE: เช็กเวอร์ชันหน้าเว็บ (กันเครื่องหน้างานค้างหน้าเก่าในแคช) ──
    ทุกครั้งที่ deploy ต้องแก้ APP_VERSION ในไฟล์ .html ทั้ง 3 ไฟล์ และ version.json ให้เป็นเลขเดียวกัน */
 (function () {
-  var APP_VERSION = '2026-12-16.1';
+  var APP_VERSION = '2026-12-16.2';
   var busy = false;
   function atLogin() { return (function(){var o=document.getElementById('loginOverlay');return !!o && getComputedStyle(o).display!=='none';})(); }
   function go(v) {
