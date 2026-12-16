@@ -814,6 +814,35 @@ class LinkIn(BaseModel):
     asset_id: int
 
 
+@app.delete("/hq/submissions/{sub_id}")
+def hq_delete_submission(sub_id: int, u=Depends(hq_editor)):
+    """HQ ลบรายการที่ซ้ำ/ส่งผิด (ลบถาวร บันทึกรายละเอียดไว้ใน audit log)"""
+    with db() as cur:
+        cur.execute("SELECT id, round_id, store_code, pos_no, asset_type, serial_confirmed, photo_url, status FROM survey_submissions WHERE id=%s", (sub_id,))
+        r = cur.fetchone()
+        if not r:
+            raise HTTPException(404, "ไม่พบรายการ")
+        cur.execute("DELETE FROM survey_submissions WHERE id=%s", (sub_id,))
+        audit(cur, u["email"], "delete_item", r["store_code"], {"round": r["round_id"], "id": sub_id, "pos": r["pos_no"], "type": r["asset_type"], "serial": r["serial_confirmed"], "photo": r["photo_url"], "status": r["status"]})
+    return {"ok": True}
+
+
+@app.delete("/hq/stores/{store_code}/pos/{pos_no}")
+def hq_delete_pos(store_code: str, pos_no: int, round_id: int, u=Depends(hq_editor)):
+    """HQ ลบเครื่อง POS ทั้งชุด (กรณีสาขากรอกซ้ำทั้งชุด) — ต้องเหลืออย่างน้อย 1 ชุด"""
+    with db() as cur:
+        cur.execute("SELECT COUNT(DISTINCT pos_no) AS n FROM survey_submissions WHERE round_id=%s AND store_code=%s", (round_id, store_code))
+        if cur.fetchone()["n"] <= 1:
+            raise HTTPException(400, "สาขานี้เหลือชุดเดียว ลบไม่ได้")
+        cur.execute("SELECT id, asset_type, serial_confirmed, photo_url FROM survey_submissions WHERE round_id=%s AND store_code=%s AND pos_no=%s", (round_id, store_code, pos_no))
+        rows = cur.fetchall()
+        if not rows:
+            raise HTTPException(404, "ไม่พบชุดนี้")
+        cur.execute("DELETE FROM survey_submissions WHERE round_id=%s AND store_code=%s AND pos_no=%s", (round_id, store_code, pos_no))
+        audit(cur, u["email"], "delete_pos", store_code, {"round": round_id, "pos": pos_no, "items": [{"type": x["asset_type"], "serial": x["serial_confirmed"], "photo": x["photo_url"]} for x in rows]})
+    return {"ok": True, "deleted": len(rows)}
+
+
 @app.post("/hq/submissions/{sub_id}/link")
 def hq_link(sub_id: int, body: LinkIn, u=Depends(hq_editor)):
     """HQ ยืนยันว่า Serial ที่สาขาพิมพ์ (ที่ต่างจาก Register เล็กน้อย) คือเครื่องนี้
