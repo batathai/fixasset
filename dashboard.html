@@ -3741,23 +3741,48 @@ function matchPersonToEmployee(name){
   });
   return { id: found.length === 1 ? found[0].employee_id : null, n: found.length };
 }
-var _holdNameCache = {};
-// แถวถือครองนี้เป็นของพนักงานคนไหน: ใช้ employee_id ที่บันทึกไว้ ถ้าไม่มีค่อยจับคู่จากชื่อ
+// จับคู่แบบหลวม (ใช้เฉพาะตอนแสดงผล เมื่อแบบเข้มไม่เจอ): ชื่อหรือนามสกุลอย่างใดอย่างหนึ่งในไฟล์ตรงกับโทเคนใดโทเคนหนึ่งของพนักงาน
+// ต้องเจอพนักงานคนเดียวเท่านั้น (ซ้ำหลายคน = ไม่จับคู่) ไม่บันทึกลง DB — ตอน Import ยังใช้กฎเข้มเดิม
+var LOOSE_STOP_TOKENS = ['bata', 'thailand', 'limited', 'ltd', 'co', 'operator', 'warehouse'];
+function matchPersonLoose(name){
+  var ht = _hNameTokens(name).filter(function(x){ return x.length >= 3 && LOOSE_STOP_TOKENS.indexOf(x) < 0; });
+  if(!ht.length) return { id: null, n: 0, emp: null };
+  var found = employees.filter(function(e){
+    var t = _hNameTokens(e.full_name);
+    return ht.some(function(x){ return t.indexOf(x) > -1; });
+  });
+  return found.length === 1 ? { id: found[0].employee_id, n: 1, emp: found[0] } : { id: null, n: found.length, emp: null };
+}
+var _holdNameCache = {}, _holdLooseCache = {};
+// แถวถือครองนี้เป็นของพนักงานคนไหน: ใช้ employee_id ที่บันทึกไว้ ถ้าไม่มีค่อยจับคู่จากชื่อ (เข้มก่อน ไม่เจอค่อยลองแบบหลวม)
 function empIdOfHolding(h){
   if(h.employee_id) return h.employee_id;
-  if(!(h.person_name in _holdNameCache)) _holdNameCache[h.person_name] = matchPersonToEmployee(h.person_name).id;
-  return _holdNameCache[h.person_name];
+  var k = h.person_name;
+  if(!(k in _holdNameCache)){
+    var strict = matchPersonToEmployee(k);
+    if(strict.id) _holdNameCache[k] = strict.id;
+    else if(strict.n === 0){
+      var lo = matchPersonLoose(k);
+      _holdNameCache[k] = lo.id;
+      if(lo.id) _holdLooseCache[k] = lo.emp.full_name;
+    } else _holdNameCache[k] = null;       // ชื่อเข้มซ้ำหลายคน = กำกวม ไม่เดาต่อ
+  }
+  return _holdNameCache[k];
 }
 function openHoldings(){ return employeeHoldings.filter(function(h){ return !h.ended_at; }); }
 function matchHoldingPersons(){
-  var unmatched = [], seen = {};
+  var unmatched = [], loose = [], seen = {};
   openHoldings().forEach(function(h){
-    if(empIdOfHolding(h) || seen[h.person_name]) return;
+    if(seen[h.person_name]) return;
     seen[h.person_name] = true;
-    var n = matchPersonToEmployee(h.person_name).n;
+    if(empIdOfHolding(h)){
+      if(!h.employee_id && _holdLooseCache[h.person_name]) loose.push(h.person_name + ' → ' + _holdLooseCache[h.person_name]);
+      return;
+    }
+    var n = matchPersonToEmployee(h.person_name).n || matchPersonLoose(h.person_name).n;
     unmatched.push(h.person_name + (n > 1 ? ' (ชื่อซ้ำ ' + n + ' คน)' : ''));
   });
-  return { unmatched: unmatched };
+  return { unmatched: unmatched, loose: loose };
 }
 // ระยะเวลาที่ถือ นับจากวันเริ่มถึงวันนี้ (หรือถึงวันสิ้นสุด)
 function durationLabel(fromStr, toStr){
@@ -3808,11 +3833,13 @@ function deviceAgeInfo(dateStr){
   if(isNaN(d.getTime())) return null;
   var now = new Date();
   var fiveYearsAgo = new Date(now.getFullYear() - EMP_AGE_YEARS, now.getMonth(), now.getDate());
+  // 'soon' = จะครบ 5 ปีภายใน 12 เดือนข้างหน้า (ซื้อหลังวันนี้ย้อน 5 ปี แต่ไม่เกินวันนี้ย้อน 4 ปี) — ใช้ได้ตลอดปี ไม่ลดเหลือ 0 ช่วงปลายปี
+  var fourYearsAgo = new Date(now.getFullYear() - EMP_AGE_YEARS + 1, now.getMonth(), now.getDate());
   var months = (now.getFullYear() - d.getFullYear()) * 12 + (now.getMonth() - d.getMonth());
   var label = Math.floor(months / 12) + ' ปี ' + (months % 12) + ' เดือน';
   var flag = '';
   if(d <= fiveYearsAgo) flag = 'over';
-  else if(d.getFullYear() + EMP_AGE_YEARS === now.getFullYear()) flag = 'soon';
+  else if(d <= fourYearsAgo) flag = 'soon';
   return { flag: flag, label: label, ym: dateStr.slice(0, 7) };
 }
 function verifyHolding(h, idx){
@@ -3834,7 +3861,7 @@ function verifyHolding(h, idx){
 function buildEmpChipData(){
   var out = {};
   var open = openHoldings();
-  if(!open.length) return { chips: out, unmatched: [] };
+  if(!open.length) return { chips: out, unmatched: [], loose: [] };
   var m = matchHoldingPersons(), idx = buildAssetVerifyIndex(), seen = {};
   open.forEach(function(h){
     var empId = empIdOfHolding(h);
@@ -3848,7 +3875,7 @@ function buildEmpChipData(){
       tip: h.device_type + (h.model ? ' · ' + h.model : '') + ' — ' + v.why + '\nการถือครอง: ' + startNote(h)
     });
   });
-  return { chips: out, unmatched: m.unmatched };
+  return { chips: out, unmatched: m.unmatched, loose: m.loose };
 }
 // ธงของพนักงาน = ธงที่แย่สุดในบรรดาอุปกรณ์ที่ถือ (over > soon > ว่าง)
 function empAgeFlag(chipData, empId){
@@ -3874,7 +3901,7 @@ async function loadEmployeeHoldings(quiet){
     employeeHoldings = [];
     if(!quiet) showToast('โหลดข้อมูลอุปกรณ์ที่ถือครองไม่สำเร็จ: ' + e.message + ' — เช็คว่ารัน migration_employee_holdings.sql และ migration_holdings_ledger.sql แล้วหรือยัง');
   }
-  _holdNameCache = {};
+  _holdNameCache = {}; _holdLooseCache = {};
 }
 
 // ── Import ไฟล์ User Asset List (CSV/TSV) ─────────────────────────────────────────────
@@ -4393,9 +4420,10 @@ function renderHoldingsNote(chipData){
   var el = document.getElementById('empHoldNote');
   if(!el) return;
   if(!employeeHoldings.length){ el.innerHTML = 'ยังไม่มีข้อมูลอุปกรณ์ที่ถือครอง — กด "Import ถือครอง" แล้วเลือกไฟล์ User Asset List'; return; }
-  var u = chipData.unmatched;
+  var u = chipData.unmatched, lo = chipData.loose || [];
   el.innerHTML = 'ชิป: <span class="emp-chip ok" style="display:inline-flex;">เขียว</span> หา Asset ใน Asset Summary เจอ · <span class="emp-chip no" style="display:inline-flex;">แดง</span> ตรวจสอบไม่ได้ (ชี้เมาส์ดูเหตุผล) · <b class="emp-age over">5+</b> ถืออุปกรณ์เกิน 5 ปีแล้ว (ควรเปลี่ยน) · <b class="emp-age soon">5</b> จะครบ 5 ปีในปีนี้ (วางแผนเปลี่ยน)'
-    + (u.length ? ' · <details style="display:inline;"><summary style="display:inline;cursor:pointer;color:var(--red-fg);">ชื่อในไฟล์ที่จับคู่พนักงานไม่ได้ ' + u.length + ' ชื่อ</summary><div style="margin-top:6px;">' + u.map(_hmEsc).join(', ') + '</div></details>' : '');
+    + (u.length ? ' · <details style="display:inline;"><summary style="display:inline;cursor:pointer;color:var(--red-fg);">ชื่อในไฟล์ที่จับคู่พนักงานไม่ได้ ' + u.length + ' ชื่อ</summary><div style="margin-top:6px;">' + u.map(_hmEsc).join(', ') + '</div></details>' : '')
+    + (lo.length ? ' · <details style="display:inline;"><summary style="display:inline;cursor:pointer;color:#B0560F;">จับคู่แบบชื่อ/นามสกุลตรง ' + lo.length + ' ชื่อ (ตรวจสอบ)</summary><div style="margin-top:6px;">' + lo.map(_hmEsc).join('<br>') + '<div style="margin-top:4px;opacity:.75;">จับคู่เฉพาะตอนแสดงผล ไม่ได้บันทึกลงฐานข้อมูล · ถ้าไม่ถูกต้องให้แก้ชื่อในไฟล์หรือกรอก Employee ID ตอน Import</div></div></details>' : '');
 }
 
 function devPick(c){      // อุปกรณ์ที่ตรงกับตัวเลขที่เลือกบนการ์ด (ชนิด + อายุ)
@@ -6021,7 +6049,7 @@ function toggleSidebar(force){
 /* ── AUTO-UPDATE: เช็กเวอร์ชันหน้าเว็บ (กันเครื่องหน้างานค้างหน้าเก่าในแคช) ──
    ทุกครั้งที่ deploy ต้องแก้ APP_VERSION ในไฟล์ .html ทั้ง 3 ไฟล์ และ version.json ให้เป็นเลขเดียวกัน */
 (function () {
-  var APP_VERSION = '2026-12-21.1';
+  var APP_VERSION = '2026-12-21.3';
   var busy = false;
   function atLogin() { return (function(){var o=document.getElementById('loginOverlay');return !!o && getComputedStyle(o).display!=='none';})(); }
   function go(v) {
