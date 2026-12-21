@@ -1148,6 +1148,7 @@
             </div>
           </div>
           <button class="import-btn" onclick="openImportDrawer()">⬆ Import</button>
+          <button class="import-btn" onclick="openImportHistory()">🕘 ประวัติ Import</button>
           <button class="add-btn" onclick="openAddDrawer()">+ Add Asset</button>
         </div>
 
@@ -1220,6 +1221,7 @@
             </div>
           </div>
           <button class="import-btn" onclick="openImportDrawer()">⬆ Import</button>
+          <button class="import-btn" onclick="openImportHistory()">🕘 ประวัติ Import</button>
           <button class="add-btn" onclick="openAddDrawer()">+ Add Asset</button>
         </div>
         <p id="asResultCount" class="result-count" style="margin-top:10px;"></p>
@@ -1403,6 +1405,25 @@
             <b>อุปกรณ์ที่ถือครอง (Template)</b><span>ไฟล์ Excel/CSV ตาม Template — 1 แถว = อุปกรณ์ 1 ชิ้น (Notebook / CPU / Monitor / UPS) ระบบบันทึกประวัติการถือครองให้อัตโนมัติ · ไฟล์ User Asset List แบบเดิมยังใช้ได้</span>
           </button>
           <div class="as-modal-actions" style="justify-content:space-between;align-items:center;"><a class="btn-outline" href="template_employee_holdings.xlsx" download title="ดาวน์โหลดไฟล์ Excel เปล่าสำหรับกรอกอุปกรณ์ที่ถือครอง" style="text-decoration:none;font-size:12.5px;padding:6px 12px;">⬇ Template</a><button class="btn-outline" onclick="closeImportChooser()">ยกเลิก</button></div>
+        </div>
+      </div>
+
+      <div class="as-modal-overlay" id="svExpModal" onclick="if(event.target===this)svExpClose()">
+        <div class="as-modal" style="width:440px;">
+          <p class="as-modal-title">Export Store Survey</p>
+          <p class="as-modal-body">เลือกรายการที่ต้องการ (<span id="svExpZone"></span>) — ไฟล์มีคอลัมน์สาขาตามทะเบียนสำหรับรายการผิดสาขา</p>
+          <div id="svExpList" style="margin:6px 0 4px;"></div>
+          <div style="display:flex;gap:10px;font-size:12.5px;margin-bottom:4px;"><a href="#" onclick="svExpAll(true);return false;">เลือกทั้งหมด</a><a href="#" onclick="svExpAll(false);return false;">ล้างทั้งหมด</a></div>
+          <div class="as-modal-actions"><button class="btn-outline" onclick="svExpClose()">ยกเลิก</button><button class="import-btn" onclick="svExportGo()">⬇ Export Excel</button></div>
+        </div>
+      </div>
+
+      <div class="as-modal-overlay" id="impHistModal" onclick="if(event.target===this)closeImportHistory()">
+        <div class="as-modal" style="width:720px;max-width:94vw;">
+          <p class="as-modal-title">ประวัติการนำเข้าข้อมูล</p>
+          <p class="as-modal-body">การนำเข้าแต่ละครั้งจัดกลุ่มตามเดือน (แสดง 50 ครั้งล่าสุด)</p>
+          <div id="impHistBody" style="max-height:60vh;overflow:auto;"></div>
+          <div class="as-modal-actions"><button class="btn-outline" onclick="closeImportHistory()">ปิด</button></div>
         </div>
       </div>
 
@@ -4083,6 +4104,34 @@ function openAddEmployee(){
   document.getElementById('empAddModal').classList.add('show');
   setTimeout(function(){ document.getElementById('aeId').focus(); }, 50);
 }
+var IMP_MONTHS = ['ม.ค.','ก.พ.','มี.ค.','เม.ย.','พ.ค.','มิ.ย.','ก.ค.','ส.ค.','ก.ย.','ต.ค.','พ.ย.','ธ.ค.'];
+function closeImportHistory(){ document.getElementById('impHistModal').classList.remove('show'); }
+async function openImportHistory(){
+  var box = document.getElementById('impHistBody');
+  box.innerHTML = '<div class="sv-load">กำลังโหลด…</div>';
+  document.getElementById('impHistModal').classList.add('show');
+  try{
+    var d = await apiFetch('/hq/assets/import-batches');
+    var list = (d.batches || []).filter(function(b){ return b.imported_at; });
+    if(!list.length){ box.innerHTML = '<div class="as-empty"><div class="as-empty-title">ยังไม่มีประวัติการนำเข้า</div></div>'; return; }
+    var groups = {}, order = [];
+    list.forEach(function(b){
+      var dt = new Date(b.imported_at), k = dt.getFullYear() + '-' + ('0' + (dt.getMonth() + 1)).slice(-2);
+      if(!groups[k]){ groups[k] = {y:dt.getFullYear(), m:dt.getMonth(), items:[]}; order.push(k); }
+      groups[k].items.push({b:b, dt:dt});
+    });
+    order.sort().reverse();
+    box.innerHTML = order.map(function(k){
+      var g = groups[k], days = g.items.map(function(x){ return x.dt.getDate(); }).filter(function(v, i, a){ return a.indexOf(v) === i; }).sort(function(a, b){ return a - b; });
+      return '<div style="margin:10px 0 4px;"><b>' + IMP_MONTHS[g.m] + ' ' + g.y + '</b> <span style="color:var(--ink-3);font-size:12.5px;">· นำเข้า ' + g.items.length + ' ครั้ง · วันที่ ' + days.join(', ') + '</span></div>' +
+        '<table class="as-table" style="width:100%;font-size:13px;"><thead><tr><th>วัน-เวลา</th><th>ไฟล์ / รายการ</th><th style="text-align:right;">แถว</th><th>โดย</th><th>สถานะ</th></tr></thead><tbody>' +
+        g.items.map(function(x){
+          var b = x.b, dt = x.dt, ts = ('0' + dt.getDate()).slice(-2) + '/' + ('0' + (dt.getMonth() + 1)).slice(-2) + '/' + dt.getFullYear() + ' ' + ('0' + dt.getHours()).slice(-2) + ':' + ('0' + dt.getMinutes()).slice(-2);
+          return '<tr><td style="white-space:nowrap;">' + ts + '</td><td>' + _hmEsc(b.file_name || b.batch_id) + '</td><td style="text-align:right;">' + (b.row_count == null ? '' : b.row_count) + '</td><td>' + _hmEsc(b.imported_by || '') + '</td><td>' + (b.status === 'undone' ? '<span style="color:var(--red-fg);">Undo แล้ว</span>' : 'ใช้งานอยู่') + '</td></tr>';
+        }).join('') + '</tbody></table>';
+    }).join('');
+  }catch(e){ box.innerHTML = ''; showToast('โหลดประวัติไม่สำเร็จ: ' + e.message); }
+}
 function closeAddEmployee(){ document.getElementById('empAddModal').classList.remove('show'); }
 async function submitAddEmployee(){
   var id = document.getElementById('aeId').value.trim();
@@ -5197,9 +5246,24 @@ function svPaintList(){
     return '<tr style="cursor:pointer" onclick="svOpenStore(\'' + s.store_code + '\')"><td><b>' + _hmEsc(s.store_code) + '</b></td><td>' + (svStoreState(s) === 'done' ? '<span class="svok" title="' + (s.reviewed_ok ? 'HQ ตรวจเสร็จแล้ว โดย ' + _hmEsc(s.reviewed_by || '') : 'ตรวจสอบเรียบร้อยแล้ว') + '">✓</span>' : '') + _hmEsc(s.name) + (s.reviewed_ok && +s.issues > 0 ? ' <small class="sv-rv-note">เสร็จ · มี ' + s.issues + ' รายการผิดปกติ</small>' : '') + '</td><td><span class="sv-st ' + SV_STATE_LABEL[svStateKey(s)][1] + '">' + SV_STATE_LABEL[svStateKey(s)][0] + '</span></td>' + num(s.submitted) + num(s.verified) + num(s.returned) + num(s.need_serial) + num(s.issues, true) + '</tr>';
   }).join('') : '<tr><td colspan="8"><div class="as-empty"><div class="as-empty-title">ไม่พบรายการ</div></div></td></tr>';
 }
-async function svExport(){
+var SV_EXP_OPTS = [['match','ตรงทะเบียน'],['notreg','ไม่พบในทะเบียน'],['wo','ตัดจำหน่ายแล้ว (T)'],['branch','ผิดสาขา (พร้อมสาขาเดิมตามทะเบียน)'],['dup','Serial ซ้ำ'],['pending','รอ Serial'],['nodev','แจ้งว่าไม่มีอุปกรณ์']];
+function svExport(){
   if(!SV.rid) return showToast('ยังไม่มีรอบสำรวจ');
-  try{ var r = await svApi('/hq/export?round_id=' + SV.rid, {raw:true}), b = await r.blob(), a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = 'store_survey_round_' + SV.rid + '.xlsx'; a.click(); setTimeout(function(){ URL.revokeObjectURL(a.href); }, 4000); }
+  var sel = SV.res ? ({m_match:'match', m_notreg:'notreg', m_wo:'wo', m_branch:'branch', m_dup:'dup', m_pending:'pending', no_device:'nodev'}[SV.res]) : '';
+  document.getElementById('svExpList').innerHTML = SV_EXP_OPTS.map(function(o){
+    return '<label style="display:flex;align-items:center;gap:8px;padding:5px 0;font-size:14px;"><input type="checkbox" class="svExpCk" value="' + o[0] + '"' + ((!sel || sel === o[0]) ? ' checked' : '') + '> ' + o[1] + '</label>';
+  }).join('');
+  document.getElementById('svExpZone').textContent = SV.zone ? 'เขต ' + SV.zone : 'ทุกเขต';
+  document.getElementById('svExpModal').classList.add('show');
+}
+function svExpAll(on){ document.querySelectorAll('.svExpCk').forEach(function(c){ c.checked = on; }); }
+function svExpClose(){ document.getElementById('svExpModal').classList.remove('show'); }
+async function svExportGo(){
+  var vals = [].slice.call(document.querySelectorAll('.svExpCk:checked')).map(function(c){ return c.value; });
+  if(!vals.length) return showToast('เลือกอย่างน้อย 1 รายการ');
+  var all = vals.length === SV_EXP_OPTS.length;
+  var q = '/hq/export?round_id=' + SV.rid + (all ? '' : '&match=' + vals.join(',')) + (SV.zone ? '&zone=' + encodeURIComponent(SV.zone === 'ไม่ระบุเขต' ? '__none__' : SV.zone) : '');
+  try{ var r = await svApi(q, {raw:true}), b = await r.blob(), a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = 'store_survey_round_' + SV.rid + (all ? '' : '_' + vals.join('-')) + (SV.zone ? '_zone' + SV.zone : '') + '.xlsx'; a.click(); setTimeout(function(){ URL.revokeObjectURL(a.href); }, 4000); svExpClose(); }
   catch(e){ showToast(e.message); }
 }
 function svBack(){ SV.cur = null; document.getElementById('svDetailView').style.display = 'none'; document.getElementById('svListView').style.display = ''; svLoadList().catch(function(e){ showToast(e.message); }); }
@@ -5228,13 +5292,18 @@ function svMarkSerial(ser, idx){
   for(var k = 0; k < ser.length; k++){ h += set[k] ? '<i class="sv2-bad">' + _hmEsc(ser[k]) + '</i>' : _hmEsc(ser[k]); }
   return '<span class="sv2-chars">' + h + '</span>';
 }
+function svStoreLabel(code){
+  if(!code) return '';
+  var f = (SV.summary || []).filter(function(x){ return x.store_code === code; })[0];
+  return f && f.name ? code + ' ' + f.name : code;
+}
 function svReasonHtml(i){
   var d = i.match_detail, E = _hmEsc;
   if(i.match_result === 'match' && !(d && (d.reason === 'learned' || d.reason === 'in_stock'))) return '';
   if(!d) return '';
-  if(d.reason === 'in_stock') return '<div class="sv2-note warn">อยู่ในคลัง <b>' + E(d.master_store) + '</b> · ต้องโอนย้ายในระบบมาที่สาขานี้</div>';
+  if(d.reason === 'in_stock') return '<div class="sv2-note warn">อยู่ในคลัง <b>' + E(svStoreLabel(d.master_store)) + '</b> · ต้องโอนย้ายในระบบมาที่สาขานี้</div>';
   if(d.reason === 'learned') return '<div class="sv2-note ok">✓ HQ เคยยืนยันแล้ว</div>';
-  if(d.reason === 'branch_mismatch') return '<div class="sv2-note bad" title="ตรวจว่าสาขาพิมพ์ถูกไหม หรือเครื่องถูกย้าย (ต้องแก้ที่ master)">Serial นี้อยู่ในสาขา <b>' + E(d.master_store) + '</b>' + (i.asset_code ? ' · <span class="mono">' + E(svAcode(i)) + '</span>' : '') + '</div>';
+  if(d.reason === 'branch_mismatch') return '<div class="sv2-note bad" title="ตรวจว่าสาขาพิมพ์ถูกไหม หรือเครื่องถูกย้าย (ต้องแก้ที่ master)">ทะเบียนเดิม: <b>' + E(svStoreLabel(d.master_store)) + '</b> → สำรวจพบที่ <b>' + E(svStoreLabel(i.store_code)) + '</b> (บัญชีย้ายในระบบ)' + (i.asset_code ? ' · <span class="mono">' + E(svAcode(i)) + '</span>' : '') + '</div>';
   if(d.reason === 'duplicate'){ var o = (d.others || []).map(function(x){ return E(x.store_code) + ' ชุด ' + E(x.pos_no); }).join(', '); return '<div class="sv2-note bad">Serial ซ้ำกับสาขา ' + o + '</div>'; }
   if(d.reason !== 'not_in_register' && d.reason !== 'written_off') return '';
   var woH = '';
@@ -6100,7 +6169,7 @@ function toggleSidebar(force){
 /* ── AUTO-UPDATE: เช็กเวอร์ชันหน้าเว็บ (กันเครื่องหน้างานค้างหน้าเก่าในแคช) ──
    ทุกครั้งที่ deploy ต้องแก้ APP_VERSION ในไฟล์ .html ทั้ง 3 ไฟล์ และ version.json ให้เป็นเลขเดียวกัน */
 (function () {
-  var APP_VERSION = '2026-12-21.4';
+  var APP_VERSION = '2026-12-21.5';
   var busy = false;
   function atLogin() { return (function(){var o=document.getElementById('loginOverlay');return !!o && getComputedStyle(o).display!=='none';})(); }
   function go(v) {

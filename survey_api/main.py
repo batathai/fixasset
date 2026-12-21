@@ -923,30 +923,50 @@ def hq_return(sub_id: int, body: ReturnIn, u=Depends(hq_editor)):
 
 
 @app.get("/hq/export")
-def hq_export(round_id: int, u=Depends(hq_user)):
+def hq_export(round_id: int, match: str = "", zone: str = "", u=Depends(hq_user)):
+    """Export Excel ทั้งรอบ — match = รายการคั่น , ของ _ITEM_FILTERS (เช่น branch,notreg); ว่าง = ทั้งหมด; zone = เขต (ว่าง = ทุกเขต)"""
     from openpyxl import Workbook
 
+    keys = [k.strip() for k in match.split(",") if k.strip()]
+    for k in keys:
+        if k not in _ITEM_FILTERS:
+            raise HTTPException(400, "match ไม่ถูกต้อง: " + k)
+    cond = " OR ".join("(" + _ITEM_FILTERS[k] + ")" for k in keys) if keys else "TRUE"
+    params = [round_id]
+    zone_sql = ""
+    if zone:
+        zone_sql = " AND COALESCE(s.zone_code,'') = %s"
+        params.append("" if zone == "__none__" else zone)
+    params.append(ASSET_TYPES)
     with db() as cur:
         sq_col, sq_join = _seq_sql(cur)
         cur.execute(
             "SELECT x.store_code, s.name, s.zone_code, x.pos_no, x.asset_type, x.has_device, x.serial_confirmed, x.serial_source, "
-            "x.match_result, r.asset_code, " + sq_col + ", x.status, x.counted_by, x.submitted_at, x.photo_url, x.remark, x.hq_note "
+            "x.match_result, to_jsonb(x)->'match_detail'->>'reason' AS match_reason, "
+            "to_jsonb(x)->'match_detail'->>'master_store' AS master_store, ms.name AS master_store_name, "
+            "r.asset_code, " + sq_col + ", x.status, x.counted_by, x.submitted_at, x.photo_url, x.remark, x.hq_note "
             "FROM survey_submissions x JOIN survey_stores s USING (store_code) "
+            "LEFT JOIN survey_stores ms ON ms.store_code = to_jsonb(x)->'match_detail'->>'master_store' "
             "LEFT JOIN survey_register_v r ON r.asset_id = x.matched_asset_id " + sq_join +
-            "WHERE x.round_id=%s ORDER BY x.store_code, x.pos_no, array_position(%s::text[], x.asset_type)",
-            (round_id, ASSET_TYPES),
+            "WHERE x.round_id=%s" + zone_sql + " AND (" + cond + ") "
+            "ORDER BY x.store_code, x.pos_no, array_position(%s::text[], x.asset_type)",
+            tuple(params),
         )
         rows = cur.fetchall()
     wb = Workbook()
     ws = wb.active
     ws.title = "Survey"
-    head = ["Store", "Name", "Zone", "POS", "Type", "Has device", "Serial", "Serial by", "Match", "Asset Code", "SEQ",
+    head = ["Store", "Name", "Zone", "POS", "Type", "Has device", "Serial", "Serial by", "Match", "Reason",
+            "Register Store (สาขาตามทะเบียน)", "Register Store Name", "Asset Code", "SEQ",
             "Status", "Counted by", "Submitted at", "Photo", "Remark", "HQ note"]
     ws.append(head)
     for r in rows:
         ws.append([
             r["store_code"], r["name"], r["zone_code"], r["pos_no"], r["asset_type"], "Y" if r["has_device"] else "N",
-            r["serial_confirmed"], r["serial_source"], r["match_result"], r["asset_code"], r["asset_seq"], r["status"], r["counted_by"],
+            r["serial_confirmed"], r["serial_source"], r["match_result"], r["match_reason"],
+            r["master_store"] if r["match_result"] in ("branch_mismatch", "match") else None,
+            r["master_store_name"] if r["match_result"] in ("branch_mismatch", "match") else None,
+            r["asset_code"], r["asset_seq"], r["status"], r["counted_by"],
             r["submitted_at"].replace(tzinfo=None) if r["submitted_at"] else None, r["photo_url"], r["remark"], r["hq_note"],
         ])
     ws.freeze_panes = "A2"
