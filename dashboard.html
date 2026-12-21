@@ -1354,6 +1354,7 @@
               <button role="menuitem" onclick="exportEmployees('filtered')">Excel (.xlsx) — ตามตัวกรองที่แสดงอยู่</button>
             </div>
           </div>
+          <button class="as-refresh" id="empAddBtn" onclick="openAddEmployee()" title="เพิ่มพนักงานทีละคน">＋ Add Employee</button>
           <button class="import-btn" onclick="openImportChooser()">⬆ Import</button>
           <input type="file" id="empHoldFile" accept=".xlsx,.xls,.csv,.tsv,.txt" style="display:none;" onchange="onHoldingsFileChosen(this)">
         </div>
@@ -1402,6 +1403,21 @@
             <b>อุปกรณ์ที่ถือครอง (Template)</b><span>ไฟล์ Excel/CSV ตาม Template — 1 แถว = อุปกรณ์ 1 ชิ้น (Notebook / CPU / Monitor / UPS) ระบบบันทึกประวัติการถือครองให้อัตโนมัติ · ไฟล์ User Asset List แบบเดิมยังใช้ได้</span>
           </button>
           <div class="as-modal-actions" style="justify-content:space-between;align-items:center;"><a class="btn-outline" href="template_employee_holdings.xlsx" download title="ดาวน์โหลดไฟล์ Excel เปล่าสำหรับกรอกอุปกรณ์ที่ถือครอง" style="text-decoration:none;font-size:12.5px;padding:6px 12px;">⬇ Template</a><button class="btn-outline" onclick="closeImportChooser()">ยกเลิก</button></div>
+        </div>
+      </div>
+
+      <div class="as-modal-overlay" id="empAddModal" onclick="if(event.target===this)closeAddEmployee()">
+        <div class="as-modal" style="width:480px;">
+          <p class="as-modal-title">เพิ่มพนักงาน</p>
+          <p class="as-modal-body">กรอกข้อมูลตามไฟล์ HR — ช่องที่มี * ต้องกรอก</p>
+          <div class="hold-form" style="margin-top:4px;">
+            <label>Employee ID *<input class="as-select" id="aeId" maxlength="30" autocomplete="off" placeholder="เช่น H0123"></label>
+            <label>แผนก (Department Code)<select class="as-select" id="aeDept"></select></label>
+            <label style="grid-column:1/-1;">ชื่อ-นามสกุล *<input class="as-select" id="aeName" maxlength="200" autocomplete="off" placeholder="เช่น Sunisa Kaewdee (ใช้ชื่อให้ตรงกับในไฟล์ถือครอง)"></label>
+            <label style="grid-column:1/-1;">ตำแหน่ง<input class="as-select" id="aePos" maxlength="120" autocomplete="off"></label>
+          </div>
+          <div class="hold-meta" style="margin-top:8px;">เมื่อเพิ่มแล้ว ชื่อในไฟล์ถือครองที่ตรงกับพนักงานคนนี้จะถูกจับคู่ให้อัตโนมัติ</div>
+          <div class="as-modal-actions"><button class="btn-outline" onclick="closeAddEmployee()">ยกเลิก</button><button class="import-btn" id="aeSubmit" onclick="submitAddEmployee()">เพิ่มพนักงาน</button></div>
         </div>
       </div>
 
@@ -4059,6 +4075,41 @@ async function confirmHoldingsImport(){
 function openImportChooser(){ document.getElementById('empImportChooser').classList.add('show'); }
 function closeImportChooser(){ document.getElementById('empImportChooser').classList.remove('show'); }
 
+// ── เพิ่มพนักงานทีละคน (ฟิลด์เดียวกับไฟล์ HR) → POST /hq/employees ─────────────────────────
+function openAddEmployee(){
+  ['aeId', 'aeName', 'aePos'].forEach(function(id){ document.getElementById(id).value = ''; });
+  document.getElementById('aeDept').innerHTML = officeDeptOptionsHTML('');
+  document.getElementById('aeSubmit').disabled = false;
+  document.getElementById('empAddModal').classList.add('show');
+  setTimeout(function(){ document.getElementById('aeId').focus(); }, 50);
+}
+function closeAddEmployee(){ document.getElementById('empAddModal').classList.remove('show'); }
+async function submitAddEmployee(){
+  var id = document.getElementById('aeId').value.trim();
+  var name = document.getElementById('aeName').value.replace(/\s+/g, ' ').trim();
+  var pos = document.getElementById('aePos').value.trim();
+  var dept = document.getElementById('aeDept').value;
+  if(!id || !name){ showToast('กรุณากรอก Employee ID และชื่อ-นามสกุล'); return; }
+  if(/\s/.test(id)){ showToast('Employee ID ต้องไม่มีช่องว่าง'); return; }
+  var dupId = employees.filter(function(e){ return String(e.employee_id).toLowerCase() === id.toLowerCase() && e.is_active !== false; })[0];
+  if(dupId){ showToast('Employee ID ' + dupId.employee_id + ' มีอยู่แล้ว (' + dupId.full_name + ')'); return; }
+  var dupName = employees.filter(function(e){ return e.is_active !== false && String(e.full_name || '').toLowerCase().replace(/\s+/g, ' ').trim() === name.toLowerCase(); })[0];
+  if(dupName && !confirm('มีพนักงานชื่อ "' + dupName.full_name + '" อยู่แล้ว (' + dupName.employee_id + ')\n\nต้องการเพิ่มอีกคนที่ชื่อเดียวกันหรือไม่?')) return;
+  var btn = document.getElementById('aeSubmit'); btn.disabled = true;
+  showBataLoading('กำลังเพิ่มพนักงาน...');
+  try{
+    var r = await apiFetch('/hq/employees', { method: 'POST', body: JSON.stringify({ employee_id: id, full_name: name, position: pos || null, department_code: dept || null }) });
+    closeAddEmployee();
+    showToast((r.reactivated ? 'เปิดใช้งานพนักงานเดิมอีกครั้ง: ' : 'เพิ่มพนักงานแล้ว: ') + name);
+    _holdNameCache = {}; _holdLooseCache = {};
+    var result = await apiFetch('/hq/employees', { method: 'GET' });
+    employees = result.employees || [];
+    populateEmployeeDeptFilter();
+    renderEmployeeList();
+  } catch(err){ showToast('เพิ่มไม่สำเร็จ: ' + err.message); }
+  finally { hideBataLoading(); btn.disabled = false; }
+}
+
 // ── หน้าต่างพนักงาน: อุปกรณ์ที่ถือ + ประวัติ + มอบ Asset ─────────────────────────────────
 var empDrawerId = null, empAssignPick = null, empEditId = null, empReplaceId = null;
 function holdingNext(h){      // ผู้ถือคนถัดไปของอุปกรณ์ชิ้นเดียวกัน (ถ้ามี)
@@ -6049,7 +6100,7 @@ function toggleSidebar(force){
 /* ── AUTO-UPDATE: เช็กเวอร์ชันหน้าเว็บ (กันเครื่องหน้างานค้างหน้าเก่าในแคช) ──
    ทุกครั้งที่ deploy ต้องแก้ APP_VERSION ในไฟล์ .html ทั้ง 3 ไฟล์ และ version.json ให้เป็นเลขเดียวกัน */
 (function () {
-  var APP_VERSION = '2026-12-21.3';
+  var APP_VERSION = '2026-12-21.4';
   var busy = false;
   function atLogin() { return (function(){var o=document.getElementById('loginOverlay');return !!o && getComputedStyle(o).display!=='none';})(); }
   function go(v) {

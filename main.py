@@ -174,6 +174,13 @@ class ExportExcelRequest(BaseModel):
     rows: List[List[Any]]
     filename: str                  # เช่น "overview-0051435-20260716.xlsx"
 
+class EmployeeCreate(BaseModel):
+    employee_id: str
+    full_name: str
+    position: Optional[str] = None
+    department_code: Optional[str] = None
+    department: Optional[str] = None
+
 class EmployeeUpdate(BaseModel):
     full_name: Optional[str] = None
     position: Optional[str] = None
@@ -468,6 +475,50 @@ def hq_get_all_employees(db=Depends(get_db), user=Depends(get_current_user)):
     """)
     rows = [dict(r) for r in cur.fetchall()]
     return {"total": len(rows), "employees": rows}
+
+
+@app.post("/hq/employees")
+def hq_create_employee(req: EmployeeCreate, db=Depends(get_db), user=Depends(get_current_user)):
+    """เพิ่มพนักงานทีละคน (ฟิลด์เดียวกับไฟล์ HR: Employee ID, Name, Position, Department, Department Code)
+    - รหัสซ้ำกับคนที่ยัง active = 409 (ไม่เขียนทับ)
+    - รหัสซ้ำกับคนที่ถูกปิดใช้งาน (soft delete) = เปิดใช้งานกลับและอัปเดตข้อมูลตามที่กรอก"""
+    if user["role"] != "hq_admin":
+        raise HTTPException(status_code=403, detail="HQ admin only")
+    eid = (req.employee_id or "").strip()
+    name = " ".join((req.full_name or "").split())
+    if not eid or not name:
+        raise HTTPException(status_code=400, detail="ต้องกรอก Employee ID และชื่อ-นามสกุล")
+    if len(eid) > 30 or any(ch.isspace() for ch in eid):
+        raise HTTPException(status_code=400, detail="Employee ID ต้องไม่เกิน 30 ตัวอักษรและไม่มีช่องว่าง")
+    if len(name) > 200:
+        raise HTTPException(status_code=400, detail="ชื่อยาวเกินไป")
+    position = (req.position or "").strip() or None
+    code = (req.department_code or "").strip().upper() or None
+    dept = (req.department or "").strip() or code
+    cur = db.cursor()
+    try:
+        cur.execute("SELECT employee_id, full_name, is_active FROM employees WHERE lower(employee_id) = lower(%s)", (eid,))
+        row = cur.fetchone()
+        reactivated = False
+        if row and row["is_active"] is not False:
+            raise HTTPException(status_code=409, detail=f"Employee ID {row['employee_id']} มีอยู่แล้ว ({row['full_name']})")
+        if row:
+            cur.execute("""UPDATE employees SET full_name=%s, position=%s, department=%s, department_code=%s,
+                           is_active=true, imported_at=NOW() WHERE employee_id=%s""",
+                        (name, position, dept, code, row["employee_id"]))
+            eid = row["employee_id"]
+            reactivated = True
+        else:
+            cur.execute("""INSERT INTO employees (employee_id, full_name, position, department, department_code, is_active, imported_at)
+                           VALUES (%s,%s,%s,%s,%s,true,NOW())""", (eid, name, position, dept, code))
+        db.commit()
+    except HTTPException:
+        db.rollback()
+        raise
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=500, detail=f"เพิ่มพนักงานไม่สำเร็จ: {e}")
+    return {"ok": True, "employee_id": eid, "reactivated": reactivated}
 
 
 @app.patch("/hq/employees/{employee_id}")
