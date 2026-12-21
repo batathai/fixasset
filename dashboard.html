@@ -346,6 +346,63 @@
   .bg-col.open .bg-card{border-left-color:var(--red-fg);}
   .bg-col.done .bg-card{border-left-color:var(--green-fg);}
 
+  /* ---------- Store page v2: แท็บสถานะ + เครื่องมือค้นหา/กรอง + มุมมองรายการ/การ์ด (2026-12-21) ---------- */
+  .bg-tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:12px;}
+  .bg-tab{display:flex;flex-direction:column;gap:2px;align-items:flex-start;text-align:left;font-family:inherit;background:var(--surface);border:1px solid var(--line);border-top:3px solid var(--ink-4);border-radius:var(--r-md);padding:10px 14px;cursor:pointer;box-shadow:var(--sh-xs);transition:box-shadow .12s ease;}
+  .bg-tab:hover{box-shadow:var(--sh-md);}
+  .bg-tab .t-label{font-size:13px;color:var(--ink-2);font-weight:500;}
+  .bg-tab .t-count{font-size:26px;font-weight:700;color:var(--ink);line-height:1.15;}
+  .bg-tab.k-on_process{border-top-color:var(--amber-fg);}
+  .bg-tab.k-open{border-top-color:var(--red-fg);}
+  .bg-tab.k-done{border-top-color:var(--green-fg);}
+  .bg-tab.active{box-shadow:0 0 0 2px var(--red-500),var(--sh-sm);}
+  .bg-tools{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:10px;}
+  .bg-search{flex:1 1 260px;min-width:200px;font-family:inherit;font-size:14px;padding:9px 12px;border:1px solid var(--line-2);border-radius:var(--r-sm);background:var(--surface);color:var(--ink);}
+  .bg-search:focus,.bg-select:focus{outline:2px solid var(--red-500);outline-offset:1px;}
+  .bg-select{font-family:inherit;font-size:13px;padding:9px 10px;border:1px solid var(--line-2);border-radius:var(--r-sm);background:var(--surface);color:var(--ink);}
+  .bg-view{display:inline-flex;border:1px solid var(--line-2);border-radius:var(--r-sm);overflow:hidden;background:var(--surface);}
+  .bg-view button{font-family:inherit;font-size:13px;padding:9px 12px;border:0;background:transparent;color:var(--ink-2);cursor:pointer;}
+  .bg-view button+button{border-left:1px solid var(--line-2);}
+  .bg-view button.active{background:var(--red-500);color:#fff;}
+  .bg-chains{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px;}
+  .bg-chains .f-chip{cursor:pointer;font-family:inherit;}
+  .bg-meta{font-size:13px;color:var(--ink-2);margin-bottom:10px;}
+  .bg-clear{font-family:inherit;font-size:12px;margin-left:8px;padding:2px 10px;border-radius:20px;border:1px solid var(--line-2);background:var(--surface);color:var(--red-500);cursor:pointer;}
+  .bg-empty{padding:40px 10px;text-align:center;color:var(--ink-3);font-size:14px;background:var(--surface);border:1px dashed var(--line-2);border-radius:var(--r-md);}
+  .bg-bar{height:8px;border-radius:4px;background:var(--surface-2);overflow:hidden;}
+  .bg-bar>i{display:block;height:100%;border-radius:4px;background:var(--ink-4);}
+  .k-on_process .bg-bar>i{background:var(--amber-fg);}
+  .k-open .bg-bar>i{background:var(--red-fg);}
+  .k-done .bg-bar>i{background:var(--green-fg);}
+  .bg-list{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-md);overflow:hidden;box-shadow:var(--sh-xs);}
+  .bg-row{display:grid;grid-template-columns:minmax(0,2.2fr) minmax(0,2fr) minmax(0,1.5fr) 130px;gap:14px;align-items:center;padding:9px 16px;border-top:1px solid var(--line);border-left:4px solid transparent;cursor:pointer;}
+  .bg-row:first-child{border-top:0;}
+  .bg-row.bg-head{cursor:default;font-size:12px;font-weight:600;color:var(--ink-3);background:var(--surface-2);padding-top:7px;padding-bottom:7px;}
+  .bg-row:not(.bg-head):hover,.bg-row:not(.bg-head):focus-visible{background:var(--surface-2);outline:none;}
+  .bg-row.k-on_process{border-left-color:var(--amber-fg);}
+  .bg-row.k-open{border-left-color:var(--red-fg);}
+  .bg-row.k-done{border-left-color:var(--green-fg);}
+  .bg-row .r-name{display:flex;flex-direction:column;min-width:0;}
+  .bg-row .r-name b{font-size:14px;font-weight:600;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .bg-row .r-name em{font-style:normal;font-family:var(--mono);font-size:12px;color:var(--ink-3);}
+  .bg-row .r-prog{display:flex;flex-direction:column;gap:4px;min-width:0;}
+  .bg-row .r-num{font-size:12px;color:var(--ink-2);}
+  .bg-row .r-cycle{font-size:13px;color:var(--ink-2);}
+  .bg-badge{display:inline-block;font-size:12px;font-weight:600;padding:2px 10px;border-radius:20px;white-space:nowrap;}
+  .bg-badge.k-on_process{background:var(--amber-bg);color:var(--amber-fg);}
+  .bg-badge.k-open{background:var(--red-bg2);color:var(--red-fg);}
+  .bg-badge.k-done{background:var(--green-bg);color:var(--green-fg);}
+  .bg-card .bg-bar{margin:2px 0 8px;}
+  .bg-card.k-on_process{border-left-color:var(--amber-fg);}
+  .bg-card.k-open{border-left-color:var(--red-fg);}
+  .bg-card.k-done{border-left-color:var(--green-fg);}
+  .bg-card:focus-visible{outline:2px solid var(--red-500);outline-offset:1px;}
+  @media (max-width:900px){
+    .bg-tabs{grid-template-columns:repeat(2,minmax(0,1fr));}
+    .bg-row{grid-template-columns:minmax(0,1fr);gap:6px;}
+    .bg-row.bg-head{display:none;}
+  }
+
   /* ---------- needs-attention bar / load more ---------- */
   .load-more-row{display:flex;justify-content:center;gap:10px;padding:16px;border-top:1px solid var(--line);background:var(--surface-1);}
   .load-more-left{color:var(--ink-3);}
@@ -898,7 +955,7 @@
 
       <section class="screen2" id="pageBranchGrid">
         <p class="page-intro">
-          แบ่งตามสถานะ session ล่าสุดของแต่ละสาขา — คลิกที่การ์ดเพื่อดูรายละเอียด asset ของสาขานั้น
+          เลือกกลุ่มสถานะ session ล่าสุดของสาขา แล้วค้นหาหรือกรองตามห้าง — คลิกที่สาขาเพื่อดูรายละเอียด asset
         </p>
         <div id="branchGridWrap" style="display:flex;flex-direction:column;gap:26px;"></div>
       </section>
@@ -2767,13 +2824,76 @@ function cycleLabelFor(branchCode){
   return label;
 }
 
-/* ---------- Branch Status Grid ----------
-   แบ่งสาขาเป็น 3 กลุ่มตาม status ของ session ล่าสุด:
+/* ---------- Branch Status Grid (Store page v2) ----------
+   แบ่งสาขาเป็น 3 กลุ่มตาม status ของ session ล่าสุด (ตรรกะเดิมไม่เปลี่ยน):
    on_process = กำลังทำอยู่, open (หรือยังไม่เคยเปิด session เลย) = ค้างงาน/ยังไม่เริ่ม, done = เสร็จแล้ว
-   FIX: เดิมดูแค่ audit_sessions.status เพียงอย่างเดียว — ถ้าสาขาไหนมีของถูกสแกนจริงแล้ว (s.scanned > 0)
-   แต่ไม่มีใครกดเปิดรอบตรวจอย่างเป็นทางการที่สาขานั้น (เช่น ถูกสแกนข้ามสาขาผ่าน session ของสาขาอื่น —
-   เครื่องสแกนไม่ได้จำกัดว่าต้องสแกนของสาขาที่ login ไว้เท่านั้น) จะยังโชว์เป็น "ยังไม่เริ่ม" ทั้งที่จริง
-   มีความคืบหน้าแล้ว (เจอจริงกับสาขา Warehouse 2026-08-20) ตอนนี้นับ s.scanned > 0 เป็น "กำลังทำอยู่" ด้วย */
+   FIX (เดิม): นับ s.scanned > 0 เป็น "กำลังทำอยู่" ด้วย แม้ไม่มีใครกดเปิดรอบตรวจอย่างเป็นทางการ
+   (เจอจริงกับสาขา Warehouse 2026-08-20 — สแกนข้ามสาขาผ่าน session ของสาขาอื่น)
+   v2 (2026-12-21): แท็บสถานะ + ค้นหา + กรองห้าง + เรียง + สลับมุมมอง รายการ/การ์ด — หน้าตา/การกรองฝั่ง client เท่านั้น */
+var BG_STATE = { tab: null, q: '', chain: 'all', sort: 'name', view: 'list' };
+var BG_DATA = { on_process: [], open: [], done: [] };
+var BG_TABS = [
+  {key:'on_process', icon:'🟡', label:'กำลังทำอยู่'},
+  {key:'open',       icon:'🔴', label:'ค้างงาน / ยังไม่เริ่ม'},
+  {key:'done',       icon:'🟢', label:'ตรวจเสร็จแล้ว'},
+  {key:'all',        icon:'⚪', label:'ทั้งหมด'}
+];
+var BG_STATUS_LABEL = { on_process:'กำลังทำอยู่', open:'ยังไม่เริ่ม', done:'ตรวจเสร็จแล้ว' };
+var BG_CHAINS = ['Big C','Lotus','Central','Robinson','The Mall','อื่นๆ'];
+
+function bgEsc(t){
+  return String(t == null ? '' : t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+function bgChainOf(s){
+  var n = String(s.displayName || s.name || '').toLowerCase();
+  if(/^(big\s*c|bic\s*c|bc\b)/.test(n)) return 'Big C';
+  if(/^lotus/.test(n)) return 'Lotus';
+  if(/^central/.test(n)) return 'Central';
+  if(/^robinson/.test(n)) return 'Robinson';
+  if(/^the\s*mall/.test(n)) return 'The Mall';
+  return 'อื่นๆ';
+}
+function bgPct(s){ return s.total > 0 ? Math.round((s.scanned / s.total) * 100) : 0; }
+
+function bgItemsForTab(tab){
+  var out = [];
+  ['on_process','open','done'].forEach(function(k){
+    if(tab === 'all' || tab === k){
+      BG_DATA[k].forEach(function(s){ out.push({ s: s, key: k }); });
+    }
+  });
+  return out;
+}
+function bgMatchQuery(it, q){
+  if(!q) return true;
+  var s = it.s;
+  var hay = ((s.displayName || '') + ' ' + (s.name || '') + ' ' + String(s.name || '').replace(/^0+/, '')).toLowerCase();
+  return q.toLowerCase().split(/\s+/).filter(Boolean).every(function(tok){ return hay.indexOf(tok) > -1; });
+}
+function bgSortItems(list){
+  var m = BG_STATE.sort;
+  var byName = function(a,b){ return (a.s.displayName||a.s.name).localeCompare(b.s.displayName||b.s.name); };
+  list.sort(function(a,b){
+    if(m === 'code') return String(a.s.name).localeCompare(String(b.s.name));
+    if(m === 'pct_desc') return (bgPct(b.s) - bgPct(a.s)) || byName(a,b);
+    if(m === 'pct_asc')  return (bgPct(a.s) - bgPct(b.s)) || byName(a,b);
+    if(m === 'remain')   return ((b.s.total - b.s.scanned) - (a.s.total - a.s.scanned)) || byName(a,b);
+    return byName(a,b);
+  });
+  return list;
+}
+
+function bgSetTab(k){ BG_STATE.tab = k; BG_STATE.chain = 'all'; bgRender(); }
+function bgSetQuery(v){ BG_STATE.q = v || ''; bgRender(); }
+function bgSetChain(c){ BG_STATE.chain = c; bgRender(); }
+function bgSetSort(v){ BG_STATE.sort = v; bgRender(); }
+function bgSetView(v){ BG_STATE.view = v; bgRender(); }
+function bgClear(){
+  BG_STATE.q = ''; BG_STATE.chain = 'all';
+  var el = document.getElementById('bgSearch'); if(el) el.value = '';
+  bgRender();
+}
+
 function renderBranchGrid(){
   var buckets = { on_process: [], open: [], done: [] };
   branchStores().forEach(function(s){
@@ -2784,33 +2904,113 @@ function renderBranchGrid(){
             : 'open';
     buckets[key].push(s);
   });
-  ['on_process','open','done'].forEach(function(k){
-    buckets[k].sort(function(a,b){ return (a.displayName||a.name).localeCompare(b.displayName||b.name); });
-  });
+  BG_DATA = buckets;
+  if(!BG_STATE.tab){
+    BG_STATE.tab = buckets.on_process.length ? 'on_process' : (buckets.open.length ? 'open' : 'all');
+  }
+  var wrap = document.getElementById('branchGridWrap');
+  if(!document.getElementById('bgToolbar')){
+    wrap.innerHTML =
+      '<div class="bg-toolbar" id="bgToolbar">'
+      + '<div class="bg-tabs" id="bgTabs"></div>'
+      + '<div class="bg-tools">'
+      +   '<input id="bgSearch" class="bg-search" type="search" autocomplete="off" placeholder="ค้นหาชื่อสาขา หรือรหัส เช่น Big C, Lopburi, 0051132" oninput="bgSetQuery(this.value)">'
+      +   '<select id="bgSort" class="bg-select" onchange="bgSetSort(this.value)" aria-label="เรียงตาม">'
+      +     '<option value="name">เรียง: ชื่อ A–Z</option>'
+      +     '<option value="code">เรียง: รหัสสาขา</option>'
+      +     '<option value="pct_desc">เรียง: % มาก → น้อย</option>'
+      +     '<option value="pct_asc">เรียง: % น้อย → มาก</option>'
+      +     '<option value="remain">เรียง: เหลือมากสุด</option>'
+      +   '</select>'
+      +   '<div class="bg-view" role="group" aria-label="มุมมอง">'
+      +     '<button type="button" id="bgViewList" onclick="bgSetView(\'list\')">☰ รายการ</button>'
+      +     '<button type="button" id="bgViewCard" onclick="bgSetView(\'card\')">▦ การ์ด</button>'
+      +   '</div>'
+      + '</div>'
+      + '<div class="bg-chains" id="bgChains"></div>'
+      + '<div class="bg-meta" id="bgMeta"></div>'
+      + '</div>'
+      + '<div id="bgResults"></div>';
+    document.getElementById('bgSort').value = BG_STATE.sort;
+    document.getElementById('bgSearch').value = BG_STATE.q;
+  }
+  bgRender();
+}
 
-  var cols = [
-    {key:'on_process', title:'🟡 กำลังทำอยู่', list:buckets.on_process},
-    {key:'open',       title:'🔴 ค้างงาน / ยังไม่เริ่ม', list:buckets.open},
-    {key:'done',       title:'🟢 ตรวจเสร็จแล้ว', list:buckets.done}
-  ];
+function bgRender(){
+  if(!document.getElementById('bgToolbar')) return;
+  var counts = {
+    on_process: BG_DATA.on_process.length,
+    open: BG_DATA.open.length,
+    done: BG_DATA.done.length
+  };
+  counts.all = counts.on_process + counts.open + counts.done;
 
-  document.getElementById('branchGridWrap').innerHTML = cols.map(function(col){
-    var cardsHtml = col.list.length ? col.list.map(function(s){
-      var pct = s.total > 0 ? Math.round((s.scanned / s.total) * 100) : 0;
-      var display = s.displayName || s.name;
-      var safeName = s.name.replace(/'/g, "\\'");
-      return '<div class="bg-card" onclick="goToStoreFromGrid(\'' + safeName + '\')">'
-        + '<div class="bg-card-name">' + display + '</div>'
-        + '<div class="bg-card-code">' + s.name + '</div>'
-        + '<div class="bg-card-stat">' + s.scanned.toLocaleString() + ' / ' + s.total.toLocaleString() + ' (' + pct + '%)</div>'
-        + '<div class="bg-card-stat">' + cycleLabelFor(s.name) + '</div>'
-      + '</div>';
-    }).join('') : '<div class="bg-card-empty">ไม่มีสาขาในกลุ่มนี้</div>';
-    return '<div class="bg-col ' + col.key + '">'
-      + '<div class="bg-col-title">' + col.title + ' <span class="bg-col-count">' + col.list.length + '</span></div>'
-      + '<div class="bg-cards">' + cardsHtml + '</div>'
-    + '</div>';
+  document.getElementById('bgTabs').innerHTML = BG_TABS.map(function(t){
+    return '<button type="button" class="bg-tab k-' + t.key + (BG_STATE.tab === t.key ? ' active' : '') + '" onclick="bgSetTab(\'' + t.key + '\')">'
+      + '<span class="t-label">' + t.icon + ' ' + t.label + '</span>'
+      + '<span class="t-count">' + counts[t.key].toLocaleString() + '</span>'
+    + '</button>';
   }).join('');
+
+  document.getElementById('bgViewList').classList.toggle('active', BG_STATE.view === 'list');
+  document.getElementById('bgViewCard').classList.toggle('active', BG_STATE.view === 'card');
+
+  // กรอง: แท็บ + คำค้น → นับห้างจากชุดนี้ → แล้วค่อยกรองห้าง
+  var base = bgItemsForTab(BG_STATE.tab).filter(function(it){ return bgMatchQuery(it, BG_STATE.q); });
+  var chainCount = {};
+  base.forEach(function(it){ var c = bgChainOf(it.s); chainCount[c] = (chainCount[c] || 0) + 1; });
+  if(BG_STATE.chain !== 'all' && !chainCount[BG_STATE.chain]) BG_STATE.chain = 'all';
+  document.getElementById('bgChains').innerHTML =
+    '<button type="button" class="f-chip' + (BG_STATE.chain === 'all' ? ' active' : '') + '" onclick="bgSetChain(\'all\')">ทุกห้าง (' + base.length + ')</button>'
+    + BG_CHAINS.filter(function(c){ return chainCount[c]; }).map(function(c){
+      return '<button type="button" class="f-chip' + (BG_STATE.chain === c ? ' active' : '') + '" onclick="bgSetChain(\'' + c + '\')">' + c + ' (' + chainCount[c] + ')</button>';
+    }).join('');
+
+  var list = base.filter(function(it){ return BG_STATE.chain === 'all' || bgChainOf(it.s) === BG_STATE.chain; });
+  bgSortItems(list);
+
+  var filtered = !!(BG_STATE.q || BG_STATE.chain !== 'all');
+  var totalInTab = counts[BG_STATE.tab];
+  document.getElementById('bgMeta').innerHTML =
+    'แสดง <b>' + list.length.toLocaleString() + '</b> จาก ' + totalInTab.toLocaleString() + ' สาขา'
+    + (filtered ? ' <button type="button" class="bg-clear" onclick="bgClear()">ล้างตัวกรอง</button>' : '');
+
+  var res = document.getElementById('bgResults');
+  if(!list.length){
+    res.innerHTML = '<div class="bg-empty">' + (filtered ? 'ไม่พบสาขาที่ตรงกับตัวกรอง' : 'ไม่มีสาขาในกลุ่มนี้') + '</div>';
+    return;
+  }
+  if(BG_STATE.view === 'card'){
+    res.innerHTML = '<div class="bg-cards">' + list.map(bgCardHtml).join('') + '</div>';
+  } else {
+    res.innerHTML = '<div class="bg-list">'
+      + '<div class="bg-row bg-head"><span>สาขา</span><span>ความคืบหน้า</span><span>รอบตรวจ</span><span>สถานะ</span></div>'
+      + list.map(bgRowHtml).join('') + '</div>';
+  }
+}
+
+function bgRowHtml(it){
+  var s = it.s, pct = bgPct(s);
+  return '<div class="bg-row k-' + it.key + '" role="button" tabindex="0" data-code="' + bgEsc(s.name) + '"'
+    + ' onclick="goToStoreFromGrid(this.dataset.code)" onkeydown="if(event.key===\'Enter\'||event.key===\' \'){event.preventDefault();goToStoreFromGrid(this.dataset.code);}">'
+    + '<span class="r-name"><b>' + bgEsc(s.displayName || s.name) + '</b><em>' + bgEsc(s.name) + '</em></span>'
+    + '<span class="r-prog"><span class="bg-bar"><i style="width:' + pct + '%"></i></span>'
+      + '<span class="r-num">' + s.scanned.toLocaleString() + ' / ' + s.total.toLocaleString() + ' (' + pct + '%)</span></span>'
+    + '<span class="r-cycle">' + bgEsc(cycleLabelFor(s.name)) + '</span>'
+    + '<span class="r-status"><span class="bg-badge k-' + it.key + '">' + BG_STATUS_LABEL[it.key] + '</span></span>'
+  + '</div>';
+}
+function bgCardHtml(it){
+  var s = it.s, pct = bgPct(s);
+  return '<div class="bg-card k-' + it.key + '" role="button" tabindex="0" data-code="' + bgEsc(s.name) + '"'
+    + ' onclick="goToStoreFromGrid(this.dataset.code)" onkeydown="if(event.key===\'Enter\'||event.key===\' \'){event.preventDefault();goToStoreFromGrid(this.dataset.code);}">'
+    + '<div class="bg-card-name">' + bgEsc(s.displayName || s.name) + '</div>'
+    + '<div class="bg-card-code">' + bgEsc(s.name) + '</div>'
+    + '<div class="bg-bar"><i style="width:' + pct + '%"></i></div>'
+    + '<div class="bg-card-stat">' + s.scanned.toLocaleString() + ' / ' + s.total.toLocaleString() + ' (' + pct + '%)</div>'
+    + '<div class="bg-card-stat">' + bgEsc(cycleLabelFor(s.name)) + '</div>'
+  + '</div>';
 }
 
 function goToStoreFromGrid(name){ openStore(name); }
@@ -5821,7 +6021,7 @@ function toggleSidebar(force){
 /* ── AUTO-UPDATE: เช็กเวอร์ชันหน้าเว็บ (กันเครื่องหน้างานค้างหน้าเก่าในแคช) ──
    ทุกครั้งที่ deploy ต้องแก้ APP_VERSION ในไฟล์ .html ทั้ง 3 ไฟล์ และ version.json ให้เป็นเลขเดียวกัน */
 (function () {
-  var APP_VERSION = '2026-12-17.1';
+  var APP_VERSION = '2026-12-21.1';
   var busy = false;
   function atLogin() { return (function(){var o=document.getElementById('loginOverlay');return !!o && getComputedStyle(o).display!=='none';})(); }
   function go(v) {
