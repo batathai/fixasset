@@ -953,23 +953,103 @@ def hq_export(round_id: int, match: str = "", zone: str = "", u=Depends(hq_user)
             tuple(params),
         )
         rows = cur.fetchall()
+    from zoneinfo import ZoneInfo
+    from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+    from openpyxl.utils import get_column_letter
+
+    TYPE_TH = {"all_in_one": "All in One", "scanner": "Scanner", "printer_tm80": "Printer TM-80", "cash_drawer": "Cash Drawer", "ups": "UPS"}
+    MATCH_TH = {"match": "ตรงทะเบียน", "not_in_register": "ไม่พบในทะเบียน", "branch_mismatch": "ผิดสาขา", "duplicate": "Serial ซ้ำ", "pending": "รอ Serial / ยังไม่จับคู่"}
+    REASON_TH = {"written_off": "ตัดจำหน่ายแล้ว (T)", "in_stock": "อยู่ในคลัง", "learned": "HQ ยืนยันแล้ว", "branch_mismatch": "ผิดสาขา", "duplicate": "Serial ซ้ำ", "not_in_register": "ไม่พบในทะเบียน"}
+    STATUS_TH = {"draft": "กำลังกรอก", "submitted": "ส่งแล้ว", "verified": "ตรวจแล้ว", "returned": "รอเช็คอีกรอบ"}
+    FILTER_TH = {"match": "ตรงทะเบียน", "notreg": "ไม่พบในทะเบียน", "wo": "ตัดจำหน่ายแล้ว (T)", "branch": "ผิดสาขา", "dup": "Serial ซ้ำ", "pending": "รอ Serial", "nodev": "ไม่มีอุปกรณ์"}
+
+    RED, GREY = "C8102E", "F5F5F7"
+    arial = lambda sz, b=False, color="222222": Font(name="Arial", size=sz, bold=b, color=color)
+    side = Side(style="thin", color="D0D0D5")
+    border = Border(left=side, right=side, top=side, bottom=side)
+
+    head = ["Store", "Store Name", "Zone", "POS", "Type", "Serial No.", "Match", "Reason", "Asset Code", "Register Store", "Register Store Name",
+            "Has Device", "Serial By", "Status", "Counted By", "Submitted At", "Photo", "Remark", "HQ Note"]
+    widths = [14, 30, 9, 7, 16, 22, 20, 20, 28, 14, 28, 11, 11, 16, 20, 18, 14, 24, 24]
+    ncol = len(head)
+
     wb = Workbook()
     ws = wb.active
-    ws.title = "Survey"
-    head = ["Store", "Name", "Zone", "POS", "Type", "Has device", "Serial", "Serial by", "Match", "Reason",
-            "Register Store (สาขาตามทะเบียน)", "Register Store Name", "Asset Code", "SEQ",
-            "Status", "Counted by", "Submitted at", "Photo", "Remark", "HQ note"]
-    ws.append(head)
-    for r in rows:
-        ws.append([
-            r["store_code"], r["name"], r["zone_code"], r["pos_no"], r["asset_type"], "Y" if r["has_device"] else "N",
-            r["serial_confirmed"], r["serial_source"], r["match_result"], r["match_reason"],
-            r["master_store"] if r["match_result"] in ("branch_mismatch", "match") else None,
-            r["master_store_name"] if r["match_result"] in ("branch_mismatch", "match") else None,
-            r["asset_code"], r["asset_seq"], r["status"], r["counted_by"],
-            r["submitted_at"].replace(tzinfo=None) if r["submitted_at"] else None, r["photo_url"], r["remark"], r["hq_note"],
-        ])
-    ws.freeze_panes = "A2"
+    ws.title = "Report"
+    ws.sheet_view.showGridLines = False
+    ws["A1"], ws["B1"] = "BATA", "THAILAND"
+    ws["A1"].font, ws["B1"].font = arial(18, True, "AB0D27"), arial(11, True, "444444")
+    ws["A1"].alignment = ws["B1"].alignment = Alignment(horizontal="left", vertical="center")
+    ws.row_dimensions[1].height = 26
+    ws["A2"] = "Store Asset Survey — Round %s Report" % round_id
+    ws["A2"].font = arial(11, True, "333333")
+    ws["A2"].alignment = Alignment(horizontal="left", vertical="center")
+    ws.merge_cells(start_row=2, start_column=1, end_row=2, end_column=ncol)
+    for c in range(1, ncol + 1):
+        ws.cell(row=3, column=c).fill = PatternFill("solid", fgColor=RED)
+    ws.row_dimensions[3].height = 4
+    nstores = len({r["store_code"] for r in rows})
+    meta = [("Filter", ", ".join(FILTER_TH[k] for k in keys) if keys else "ทุกรายการ"),
+            ("Zone", ("ไม่ระบุเขต" if zone == "__none__" else zone) if zone else "ทุกเขต"),
+            ("Exported At", datetime.datetime.now(ZoneInfo("Asia/Bangkok")).strftime("%Y-%m-%d %H:%M")),
+            ("Exported By", u["email"]),
+            ("Total Items", "%d รายการ · %d สาขา" % (len(rows), nstores))]
+    for i, (k, v) in enumerate(meta):
+        r = 4 + i
+        ws.cell(row=r, column=1, value=k).font = arial(9, True, "777777")
+        ws.cell(row=r, column=2, value=v).font = arial(9, False, "333333")
+        ws.merge_cells(start_row=r, start_column=2, end_row=r, end_column=ncol)
+    hr = 4 + len(meta) + 1
+    for c, h in enumerate(head, 1):
+        cell = ws.cell(row=hr, column=c, value=h)
+        cell.font = arial(10, True, "FFFFFF")
+        cell.fill = PatternFill("solid", fgColor=RED)
+        cell.alignment = Alignment(horizontal="center", vertical="center")
+        cell.border = border
+    ws.row_dimensions[hr].height = 22
+    for i, r in enumerate(rows):
+        reg_ok = r["match_result"] in ("branch_mismatch", "match") and r["master_store"]
+        vals = [
+            r["store_code"], r["name"], r["zone_code"] or "", r["pos_no"], TYPE_TH.get(r["asset_type"], r["asset_type"]),
+            r["serial_confirmed"] or "-" if r["has_device"] else "ไม่มีอุปกรณ์",
+            MATCH_TH.get(r["match_result"], r["match_result"]) if r["has_device"] else "-",
+            REASON_TH.get(r["match_reason"], "") if r["has_device"] else "",
+            (r["asset_code"] or "") + ("SEQ" + r["asset_seq"] if r["asset_code"] and r["asset_seq"] else ""),
+            r["master_store"] if reg_ok else "", r["master_store_name"] if reg_ok else "",
+            "Y" if r["has_device"] else "N", {"store": "สาขา", "hq": "HQ"}.get(r["serial_source"], r["serial_source"] or ""),
+            STATUS_TH.get(r["status"], r["status"]), r["counted_by"] or "",
+            r["submitted_at"].astimezone(ZoneInfo("Asia/Bangkok")).strftime("%Y-%m-%d %H:%M") if r["submitted_at"] else "",
+            "", r["remark"] or "", r["hq_note"] or "",
+        ]
+        row = hr + 1 + i
+        for c, v in enumerate(vals, 1):
+            cell = ws.cell(row=row, column=c, value=v)
+            cell.font = arial(10)
+            cell.alignment = Alignment(horizontal="left", vertical="center")
+            cell.border = border
+            if i % 2:
+                cell.fill = PatternFill("solid", fgColor=GREY)
+        if r["photo_url"]:
+            pc = ws.cell(row=row, column=17, value="เปิดรูป")
+            pc.hyperlink = r["photo_url"]
+            pc.font = Font(name="Arial", size=10, color="1D4ED8", underline="single")
+    for c, w in enumerate(widths, 1):
+        ws.column_dimensions[get_column_letter(c)].width = w
+    last = hr + len(rows)
+    ws.freeze_panes = ws.cell(row=hr + 1, column=1)
+    ws.auto_filter.ref = "A%d:%s%d" % (hr, get_column_letter(ncol), max(last, hr + 1))
+    sig = last + 3
+    sline = "ลงชื่อ ..................................... วันที่ .................."
+    ws.cell(row=sig, column=1, value=sline).font = arial(9, False, "000000")
+    ws.cell(row=sig, column=5, value=sline).font = arial(9, False, "000000")
+    ws.cell(row=sig + 1, column=1, value="ผู้จัดทำ / Prepared by").font = arial(9, False, "777777")
+    ws.cell(row=sig + 1, column=5, value="ผู้อนุมัติ / Approved by").font = arial(9, False, "777777")
+    ws.page_setup.orientation = "landscape"
+    ws.page_setup.paperSize = ws.PAPERSIZE_A4
+    ws.page_setup.fitToWidth, ws.page_setup.fitToHeight = 1, 0
+    ws.sheet_properties.pageSetUpPr.fitToPage = True
+    ws.print_title_rows = "%d:%d" % (hr, hr)
+    ws.oddFooter.center.text = "Page &P / &N"
     buf = io.BytesIO()
     wb.save(buf)
     buf.seek(0)
