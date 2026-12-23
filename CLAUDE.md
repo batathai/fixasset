@@ -124,7 +124,7 @@
 10. **Schema change ทุกครั้งต้อง apply ผ่าน Neon SQL editor เอง** — ไม่มี auto-migration ตอน backend startup **และต้องยืนยันว่ารันสำเร็จจริงก่อนประกาศว่างานเสร็จ**
 11. **ทำไมไม่มี framework/build step ฝั่ง frontend** — เลือกความเรียบง่ายในการ deploy แลกกับไฟล์ .html ใหญ่มาก (100KB+) และแก้ยากขึ้นเรื่อยๆ
 12. **Employee assignment เก็บแบบ denormalized เหมือน department** — `scan_logs.assigned_employee_id`/`assigned_employee_name` และ `unmatched_assets.assigned_employee_id`/`assigned_employee_name` เก็บเป็น text ตรงๆ ไม่ผูก FK กับ `employees` เพื่อไม่ให้ scan record พังถ้าพนักงานถูกปิดใช้งาน/ลบทีหลัง
-13. **แผนกของ Office เป็น fixed list 12 "รหัสแผนก" ตายตัว (แสดงและบันทึกเป็นรหัสล้วน ไม่มีชื่อเต็ม)** — `OFFICE_DEPARTMENTS` ใน `office.html` **และ `dashboard.html` (ต้อง sync มือทั้งสองไฟล์)** ไม่ได้ query จาก DB แบบ dynamic: `500R, 600ML, 630, 640, 640M, 680, 999, 999CM, 999FI, 999HR, 999IA, 999IT` (ชื่อเต็มของแต่ละรหัสไม่ได้เก็บในระบบ: 500R Retail Office, 600ML Multi-Channel, 630 Advertising, 640 Merchandising, 640M Merchandising Department, 680 Warehouse, 999 Administration, 999CM Country Manager Office, 999FI Finance Department (Account), 999HR Human Resources, 999IA Internal Audit, 999IT IT Department) — ถ้าจะเพิ่ม/ลบแผนก ต้องแก้ array นี้ทั้งสองไฟล์ และถ้ามีข้อมูลเดิมที่ใช้ค่าเก่าต้องเขียน migration แปลงค่าใน DB ด้วย
+13. **แผนกของ Office เป็น fixed list 11 "รหัสแผนก" ตายตัว (แสดงและบันทึกเป็นรหัสล้วน ไม่มีชื่อเต็ม)** — `OFFICE_DEPARTMENTS` ใน `office.html` **และ `dashboard.html` (ต้อง sync มือทั้งสองไฟล์)** ไม่ได้ query จาก DB แบบ dynamic: `500R, 600ML, 630, 640M, 680, 999, 999CM, 999FI, 999HR, 999IA, 999IT` (ชื่อเต็มของแต่ละรหัสไม่ได้เก็บในระบบ: 500R Retail Office, 600ML Multi-Channel, 630 Advertising, 640M Merchandising Department, 680 Warehouse, 999 Administration, 999CM Country Manager Office, 999FI Finance Department (Account), 999HR Human Resources, 999IA Internal Audit, 999IT IT Department) — ถ้าจะเพิ่ม/ลบแผนก ต้องแก้ array นี้ทั้งสองไฟล์ และถ้ามีข้อมูลเดิมที่ใช้ค่าเก่าต้องเขียน migration แปลงค่าใน DB ด้วย
 
 ---
 
@@ -313,6 +313,7 @@ Environment variables ที่ backend ต้องการ:
   - ข้อความฝั่งแดงหน้า login ของ Dashboard เปลี่ยนเป็น "ระบบตรวจนับสินทรัพย์ถาวร / Fixed Asset Audit · Bata Thailand" (ผู้ใช้ไม่ชอบสโลแกนแบบเดิม)
   - เพิ่มไฟล์ `login_scan.gif`, `login_scan.webp`, `login_scan_still.png` — **ไม่มีการเปลี่ยน `main.py`, schema หรือฐานข้อมูล**
   - Commit ก่อนเริ่มรอบนี้ (ใช้ย้อนกลับได้): `db5ef4e`; ก่อนรอบแก้ login ของแอพสแกน: `79e83c3`
+- **2026-12-23 — ตัดแผนก `640` ออกจาก `OFFICE_DEPARTMENTS` (คง `640M`)** ใน `office.html` + `dashboard.html`; `APP_VERSION` `2026-12-23.1`; ไม่แก้ `main.py`/ฐานข้อมูล ข้อมูลเดิมที่เป็น `640` (ถ้ามี) ยังแสดงเป็นค่าเดิม
 - **2026-11-09 — เปลี่ยนแผนกเป็นรหัสแผนก 12 ค่า (แสดงเฉพาะรหัส):**
   - `office.html` + `dashboard.html`: `OFFICE_DEPARTMENTS` จาก 11 ชื่อ → 12 รหัส; หน้าพนักงานใน Dashboard แสดง/กรองด้วยรหัส
   - `main.py`: `employees_by_department` จับคู่ทั้ง `department_code` และ `department` (UPPER/TRIM), `departments_found` และการเรียง `/hq/employees` ใช้รหัสก่อน

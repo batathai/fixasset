@@ -1764,10 +1764,10 @@ var sessionsByBranch = {}; // branch_id(location_code) -> [audit_sessions...] so
 // Office (0099999) + IT Hold (0099993) เป็น location เดียวกันในของจริงที่มีข้อมูลแผนก/พนักงานผู้ถือครอง
 // (ตาม office.html) — ใช้เช็คว่าควรโชว์คอลัมน์ "แผนก"/"พนักงาน" เพิ่มในตาราง Overview หรือไม่
 var OFFICE_VIEW_CODES = ['0099999', '0099993'];
-// รายชื่อแผนกตายตัว 11 แผนก — ต้อง sync มือกับ OFFICE_DEPARTMENTS ใน office.html เสมอ (ดู CLAUDE.md
+// รายชื่อแผนกตายตัว 11 แผนก (ตัด 640 ออก 2026-12-23) — ต้อง sync มือกับ OFFICE_DEPARTMENTS ใน office.html เสมอ (ดู CLAUDE.md
 // ข้อ 5.13) ถ้าจะเพิ่ม/ลบแผนกต้องแก้ทั้ง 2 ไฟล์ เพราะไฟล์นี้ไม่แชร์โค้ดกับ office.html
 var OFFICE_DEPARTMENTS = [
-  '500R', '600ML', '630', '640', '640M', '680',
+  '500R', '600ML', '630', '640M', '680',
   '999', '999CM', '999FI', '999HR', '999IA', '999IT'
 ];
 function officeDeptOptionsHTML(selected){
@@ -4418,7 +4418,6 @@ var DEPT_ICONS = {
   '500R':  '<path d="M3 9l1.5-5h15L21 9v1a3 3 0 0 1-6 0 3 3 0 0 1-6 0 3 3 0 0 1-6 0V9Z"/><path d="M5 13v7h14v-7"/>',
   '600ML': '<path d="M12 3l9 5-9 5-9-5 9-5Z"/><path d="M3 13l9 5 9-5"/>',
   '630':   '<path d="M4 10v4h3l7 4V6L7 10H4Z"/><path d="M17.5 9a4 4 0 0 1 0 6"/>',
-  '640':   '<path d="M20 12l-8 8-9-9V4h7l10 8Z"/><circle cx="7.5" cy="8.5" r="1"/>',
   '640M':  '<path d="M20 12l-8 8-9-9V4h7l10 8Z"/><circle cx="7.5" cy="8.5" r="1"/>',
   '680':   '<path d="M3 10l9-6 9 6v10H3V10Z"/><path d="M8 20v-6h8v6"/>',
   '999':   '<rect x="6" y="4" width="12" height="17" rx="1.5"/><path d="M9 4h6v3H9zM9 11h6M9 15h6"/>',
@@ -6169,7 +6168,7 @@ function toggleSidebar(force){
 /* ── AUTO-UPDATE: เช็กเวอร์ชันหน้าเว็บ (กันเครื่องหน้างานค้างหน้าเก่าในแคช) ──
    ทุกครั้งที่ deploy ต้องแก้ APP_VERSION ในไฟล์ .html ทั้ง 3 ไฟล์ และ version.json ให้เป็นเลขเดียวกัน */
 (function () {
-  var APP_VERSION = '2026-12-21.5';
+  var APP_VERSION = '2026-12-23.1';
   var busy = false;
   function atLogin() { return (function(){var o=document.getElementById('loginOverlay');return !!o && getComputedStyle(o).display!=='none';})(); }
   function go(v) {

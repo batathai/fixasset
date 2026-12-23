@@ -751,7 +751,7 @@ const OFFICE_NAME = 'Office';
 // (เช่น "Retail" vs "retail" vs "RTL") ทำให้ dept_mismatch เพี้ยนตามไปด้วย
 // เปลี่ยนเป็น fixed list + <select> เลือกได้เท่านั้น ป้องกันข้อมูลเพี้ยนตั้งแต่ต้นทาง
 const OFFICE_DEPARTMENTS = [
-  '500R', '600ML', '630', '640', '640M', '680',
+  '500R', '600ML', '630', '640M', '680',
   '999', '999CM', '999FI', '999HR', '999IA', '999IT'
 ];
 
@@ -2313,7 +2313,7 @@ function toast(m) {
 /* ── AUTO-UPDATE: เช็กเวอร์ชันหน้าเว็บ (กันเครื่องหน้างานค้างหน้าเก่าในแคช) ──
    ทุกครั้งที่ deploy ต้องแก้ APP_VERSION ในไฟล์ .html ทั้ง 3 ไฟล์ และ version.json ให้เป็นเลขเดียวกัน */
 (function () {
-  var APP_VERSION = '2026-12-21.5';
+  var APP_VERSION = '2026-12-23.1';
   var busy = false;
   function atLogin() { return !!document.getElementById('sl') && document.getElementById('sl').classList.contains('active'); }
   function go(v) {
